@@ -1,0 +1,180 @@
+import { buildSageSystemPrompt } from '../systemPrompt.mjs';
+import { formatCitationLabel, selectCitedSources } from '../citations.mjs';
+import {
+  DEFAULT_GEMINI_MODEL,
+  generateGeminiTeacherReply,
+} from './geminiTeacherAdapter.mjs';
+
+const PLACEHOLDER_KEYS = new Set([
+  '',
+  'your_server_side_gemini_api_key_here',
+]);
+
+function isRealApiKey(rawKey) {
+  const key = (rawKey || '').trim();
+  return key.length > 0 && !PLACEHOLDER_KEYS.has(key);
+}
+
+/**
+ * Generates a clearly-labelled local demo response when AI_PROVIDER=demo.
+ * Uses consented document excerpts locally when provided and cites matching pages.
+ * Never sends any data over the network.
+ */
+function generateLocalDemoReply({
+  messages,
+  mode,
+  language,
+  context,
+  documentExcerpts = [],
+  noRelevantPassageFound = false,
+}) {
+  const lastUserMsg =
+    [...messages].reverse().find((m) => m.role === 'user')?.content?.trim() ??
+    '';
+  const lower = lastUserMsg.toLowerCase();
+  const topicLabel = context?.topic || 'this concept';
+  const subjectLabel = context?.subject || 'your coursework';
+
+  const langPrefix =
+    language === 'हिंदी'
+      ? '[Local Demo · हिंदी चयनित] '
+      : language === 'ગુજરાતી'
+        ? '[Local Demo · ગુજરાતી પસંદ કરેલ] '
+        : '[Local Demo] ';
+
+  let body = '';
+  let citations = [];
+
+  if (Array.isArray(documentExcerpts) && documentExcerpts.length > 0) {
+    const primary = documentExcerpts[0];
+    const citeLabel = formatCitationLabel(primary);
+    const snippet = primary.text.replace(/\s+/g, ' ').trim().slice(0, 220);
+
+    if (mode === 'socratic') {
+      body = `From your consented study material ${citeLabel}: "${snippet}${primary.text.length > 220 ? '...' : ''}"\n\nBefore I summarize the whole answer, how does that idea connect to your question? Share your thought and we will check it together.`;
+    } else if (mode === 'quiz') {
+      body = `Based on ${citeLabel} ("${snippet.slice(0, 140)}..."), here is a quick check-in question:\n\nCan you explain in one or two sentences what this passage states and why it matters here?`;
+    } else {
+      body = `Based on your consented Study Locker excerpt ${citeLabel}:\n\n"${snippet}${primary.text.length > 220 ? '...' : ''}"\n\nReview this passage step by step and let me know which detail you want to break down further.`;
+    }
+
+    citations = selectCitedSources(body, documentExcerpts);
+  } else if (noRelevantPassageFound) {
+    body = `No supporting passage matching "${lastUserMsg.slice(0, 70)}${lastUserMsg.length > 70 ? '...' : ''}" was found in your selected Study Locker documents. Try asking with keywords from your notes, or verify that the topic appears on an indexed page.`;
+  } else if (mode === 'socratic') {
+    body = `Let's work through "${lastUserMsg.slice(0, 80)}${lastUserMsg.length > 80 ? '...' : ''}" step by step together. Before I give the full answer, what do you think happens first in ${topicLabel}? Take your best guess—mistakes are completely welcome here.`;
+  } else if (mode === 'quiz') {
+    body = `Here is a quick ${subjectLabel} check-in question for you:\n\nIf you write \`int x = 10; int *p = &x;\`, what does \`*p\` read—the value \`10\` or the address of \`x\`? Reply with your reasoning and we will verify it together.`;
+  } else if (lower.includes('pointer') || lower.includes('&x') || lower.includes('*ptr')) {
+    body = `That is a great question to revisit. Think of memory like numbered lockers: \`&x\` gives the locker number (address) where \`x\` lives, while \`*ptr\` opens the locker stored inside \`ptr\` to read or update its value. Try tracing a 2-line example in your notebook to lock it in.`;
+  } else {
+    body = `Thank you for asking about "${lastUserMsg.slice(0, 80)}${lastUserMsg.length > 80 ? '...' : ''}". In ${subjectLabel} (${topicLabel}), start by identifying the inputs, the rule or formula connecting them, and one small concrete example you can trace by hand.`;
+  }
+
+  return {
+    reply: `${langPrefix}${body}\n\n(Note: This is a local demo preview because AI_PROVIDER is set to Safe Demo Mode. Your message stayed on this device.)`,
+    citations,
+    groundedUsed: citations.length > 0,
+    noRelevantPassageFound:
+      Boolean(noRelevantPassageFound) && citations.length === 0,
+  };
+}
+
+/**
+ * Safe non-secret status summary for UI indicators.
+ */
+export function getTeacherProviderStatus() {
+  const configuredProvider = (process.env.AI_PROVIDER || 'demo')
+    .trim()
+    .toLowerCase();
+  const configuredModel =
+    (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() ||
+    DEFAULT_GEMINI_MODEL;
+
+  if (configuredProvider === 'gemini') {
+    const ready = isRealApiKey(process.env.GEMINI_API_KEY);
+    return {
+      provider: 'gemini',
+      isDemo: false,
+      ready,
+      model: configuredModel,
+    };
+  }
+
+  if (configuredProvider === 'demo' || configuredProvider === '') {
+    return {
+      provider: 'local-demo',
+      isDemo: true,
+      ready: true,
+      model: 'local-demo',
+    };
+  }
+
+  return {
+    provider: configuredProvider,
+    isDemo: false,
+    ready: false,
+    model: configuredModel,
+  };
+}
+
+/**
+ * Modular provider dispatcher.
+ * Reads server-side env vars only; AI_PROVIDER=demo runs local Safe Demo Mode,
+ * while AI_PROVIDER=gemini calls Google Gemini and never silently fakes a Gemini reply.
+ */
+export async function getTeacherReply(payload, options = {}) {
+  const configuredProvider = (process.env.AI_PROVIDER || 'demo')
+    .trim()
+    .toLowerCase();
+  const systemPrompt = buildSageSystemPrompt(payload);
+
+  if (configuredProvider === 'demo' || configuredProvider === '') {
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    const demoResult = generateLocalDemoReply(payload);
+    return {
+      reply: demoResult.reply,
+      mode: payload.mode,
+      language: payload.language,
+      provider: 'local-demo',
+      model: 'local-demo',
+      isDemo: true,
+      systemPromptPrepared: systemPrompt.length > 0,
+      citations: demoResult.citations,
+      groundedUsed: demoResult.groundedUsed,
+      noRelevantPassageFound: demoResult.noRelevantPassageFound,
+      notice:
+        'Safe Demo Mode active: AI_PROVIDER=demo runs locally and sends no data outside this device.',
+    };
+  }
+
+  if (configuredProvider === 'gemini') {
+    const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!isRealApiKey(geminiKey)) {
+      const missingKeyErr = new Error(
+        'AI_PROVIDER is set to gemini, but GEMINI_API_KEY is missing in .env / .env.local. Add your server-side key or set AI_PROVIDER=demo for Safe Demo Mode.'
+      );
+      missingKeyErr.statusCode = 401;
+      missingKeyErr.code = 'GEMINI_API_KEY_MISSING';
+      throw missingKeyErr;
+    }
+
+    const configuredModel =
+      (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() ||
+      DEFAULT_GEMINI_MODEL;
+
+    return generateGeminiTeacherReply(payload, {
+      apiKey: geminiKey,
+      model: configuredModel,
+      systemPrompt,
+      createClient: options.createClient,
+    });
+  }
+
+  const error = new Error(
+    `Provider "${configuredProvider}" is not supported. Use AI_PROVIDER=demo or AI_PROVIDER=gemini.`
+  );
+  error.statusCode = 400;
+  error.code = 'UNSUPPORTED_PROVIDER';
+  throw error;
+}

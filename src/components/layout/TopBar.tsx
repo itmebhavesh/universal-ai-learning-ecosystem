@@ -1,0 +1,78 @@
+import { BookOpen, Menu, UserCheck } from 'lucide-react';
+import { NAV_ITEMS, STUDENT_PROFILE } from '../../data/mockData';
+import type { NavSectionId } from '../../types/learning';
+
+interface TopBarProps {
+  activeSection: NavSectionId;
+  onOpenMobileMenu: () => void;
+  onNavigateHome: () => void;
+}
+
+export function TopBar({ activeSection, onOpenMobileMenu, onNavigateHome }: TopBarProps) {
+  const current = NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
+  const usesOwnDesktopHeader =
+    activeSection === 'home' ||
+    activeSection === 'ai-teacher' ||
+    activeSection === 'study-locker' ||
+    activeSection === 'learn' ||
+    activeSection === 'game-learning' ||
+    activeSection === 'progress';
+
+  return (
+    <header className={`topbar ${usesOwnDesktopHeader ? 'topbar-mobile-only' : ''}`}>
+      {/* Mobile Compact Header (matches Stitch Mobile reference) */}
+      <div className="topbar-mobile-row">
+        <div className="topbar-left">
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            onClick={onOpenMobileMenu}
+            aria-label="Open navigation menu"
+          >
+            <Menu size={18} />
+          </button>
+          <button
+            type="button"
+            className="mobile-brand-btn"
+            onClick={onNavigateHome}
+          >
+            <span className="mobile-brand-mark" aria-hidden="true">
+              <BookOpen size={15} />
+            </span>
+            <span className="mobile-brand-name">Universal AI</span>
+          </button>
+        </div>
+
+        <div className="topbar-right">
+          <span className="mobile-sem-pill">Sem 1</span>
+          <span className="avatar-badge avatar-badge-sm" title={`${STUDENT_PROFILE.name} (Sample Profile)`}>
+            {STUDENT_PROFILE.initials}
+          </span>
+        </div>
+      </div>
+
+      {/* Desktop Header for sections without their own workspace header */}
+      {!usesOwnDesktopHeader && (
+        <div className="topbar-desktop-row">
+          <div>
+            <h1 className="topbar-title">{current.label}</h1>
+            <p className="topbar-subtitle">{current.shortDesc}</p>
+          </div>
+          <span className="learner-pill" title="Sample student profile">
+            <UserCheck size={15} />
+            <span>
+              {STUDENT_PROFILE.course} {STUDENT_PROFILE.semester} (Sample Profile)
+            </span>
+          </span>
+        </div>
+      )}
+
+      {/* Mobile Section Title for sections without their own workspace H1 */}
+      {!usesOwnDesktopHeader && (
+        <div className="topbar-mobile-section-title">
+          <h1 className="topbar-title">{current.label}</h1>
+        </div>
+      )}
+    </header>
+  );
+}
