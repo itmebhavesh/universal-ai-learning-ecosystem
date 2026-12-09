@@ -113,48 +113,129 @@ function sendJson(res, statusCode, body) {
   res.end(JSON.stringify(body));
 }
 
+function createBodyError(message, statusCode, code) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  err.code = code;
+  return err;
+}
+
+function parseJsonStringBody(raw) {
+  if (!raw.trim()) {
+    throw createBodyError('Request body is empty.', 400, 'EMPTY_BODY');
+  }
+  if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) {
+    throw createBodyError(
+      'Request payload exceeds 32 KB limit.',
+      413,
+      'PAYLOAD_TOO_LARGE'
+    );
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw createBodyError('Invalid JSON payload.', 400, 'INVALID_JSON');
+  }
+}
+
 function readJsonBody(req) {
+  const declaredLength = Number(req?.headers?.['content-length']);
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+    return Promise.reject(
+      createBodyError(
+        'Request payload exceeds 32 KB limit.',
+        413,
+        'PAYLOAD_TOO_LARGE'
+      )
+    );
+  }
+
+  // Support serverless runtimes (such as Vercel Node functions) that pre-parse req.body
+  if (req && req.body !== undefined) {
+    try {
+      if (typeof req.body === 'string') {
+        return Promise.resolve(parseJsonStringBody(req.body));
+      }
+      if (Buffer.isBuffer(req.body) || req.body instanceof Uint8Array) {
+        const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body);
+        if (buf.byteLength > MAX_BODY_BYTES) {
+          return Promise.reject(
+            createBodyError(
+              'Request payload exceeds 32 KB limit.',
+              413,
+              'PAYLOAD_TOO_LARGE'
+            )
+          );
+        }
+        return Promise.resolve(parseJsonStringBody(buf.toString('utf8')));
+      }
+      if (req.body === null || Array.isArray(req.body) || typeof req.body !== 'object') {
+        return Promise.reject(
+          createBodyError(
+            'Unsupported request body type. Send a JSON object.',
+            400,
+            'UNSUPPORTED_BODY_TYPE'
+          )
+        );
+      }
+
+      const serialized = JSON.stringify(req.body);
+      if (Buffer.byteLength(serialized, 'utf8') > MAX_BODY_BYTES) {
+        return Promise.reject(
+          createBodyError(
+            'Request payload exceeds 32 KB limit.',
+            413,
+            'PAYLOAD_TOO_LARGE'
+          )
+        );
+      }
+      return Promise.resolve(req.body);
+    } catch (err) {
+      if (typeof err?.statusCode === 'number') {
+        return Promise.reject(err);
+      }
+      return Promise.reject(
+        createBodyError('Invalid JSON payload.', 400, 'INVALID_JSON')
+      );
+    }
+  }
+
   return new Promise((resolve, reject) => {
     let totalBytes = 0;
     const chunks = [];
 
     req.on('data', (chunk) => {
-      totalBytes += chunk.length;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+      totalBytes += buf.length;
       if (totalBytes > MAX_BODY_BYTES) {
-        const err = new Error('Request payload exceeds 32 KB limit.');
-        err.statusCode = 413;
-        err.code = 'PAYLOAD_TOO_LARGE';
-        reject(err);
-        req.destroy();
+        reject(
+          createBodyError(
+            'Request payload exceeds 32 KB limit.',
+            413,
+            'PAYLOAD_TOO_LARGE'
+          )
+        );
+        if (typeof req.destroy === 'function') {
+          req.destroy();
+        }
         return;
       }
-      chunks.push(chunk);
+      chunks.push(buf);
     });
 
     req.on('end', () => {
       try {
         const raw = Buffer.concat(chunks).toString('utf8');
-        if (!raw.trim()) {
-          const err = new Error('Request body is empty.');
-          err.statusCode = 400;
-          err.code = 'EMPTY_BODY';
-          reject(err);
-          return;
-        }
-        resolve(JSON.parse(raw));
-      } catch {
-        const err = new Error('Invalid JSON payload.');
-        err.statusCode = 400;
-        err.code = 'INVALID_JSON';
+        resolve(parseJsonStringBody(raw));
+      } catch (err) {
         reject(err);
       }
     });
 
     req.on('error', () => {
-      const err = new Error('Failed to read request body.');
-      err.statusCode = 400;
-      err.code = 'READ_ERROR';
-      reject(err);
+      reject(
+        createBodyError('Failed to read request body.', 400, 'READ_ERROR')
+      );
     });
   });
 }
