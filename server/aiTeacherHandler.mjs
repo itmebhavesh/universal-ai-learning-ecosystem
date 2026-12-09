@@ -202,12 +202,19 @@ function readJsonBody(req) {
 
   return new Promise((resolve, reject) => {
     let totalBytes = 0;
+    let settled = false;
     const chunks = [];
 
     req.on('data', (chunk) => {
+      if (settled) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
       totalBytes += buf.length;
       if (totalBytes > MAX_BODY_BYTES) {
+        settled = true;
+        chunks.length = 0;
+        if (typeof req.pause === 'function') {
+          req.pause();
+        }
         reject(
           createBodyError(
             'Request payload exceeds 32 KB limit.',
@@ -215,15 +222,14 @@ function readJsonBody(req) {
             'PAYLOAD_TOO_LARGE'
           )
         );
-        if (typeof req.destroy === 'function') {
-          req.destroy();
-        }
         return;
       }
       chunks.push(buf);
     });
 
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
         const raw = Buffer.concat(chunks).toString('utf8');
         resolve(parseJsonStringBody(raw));
@@ -233,6 +239,8 @@ function readJsonBody(req) {
     });
 
     req.on('error', () => {
+      if (settled) return;
+      settled = true;
       reject(
         createBodyError('Failed to read request body.', 400, 'READ_ERROR')
       );
@@ -636,6 +644,9 @@ export async function handleAiTeacherRequest(req, res, options = {}) {
         code,
         sanitizedMessage: safeMessage,
       });
+    }
+    if (statusCode === 413 && !res.headersSent) {
+      res.setHeader('Connection', 'close');
     }
     sendJson(res, statusCode, { error: safeMessage, code });
   }
