@@ -5,20 +5,24 @@ import {
   FolderOpen,
   Gamepad2,
   Home,
-  SlidersHorizontal,
+  Pencil,
   TrendingUp,
   Users,
   X,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { NAV_ITEMS, STUDENT_PROFILE } from '../../data/mockData';
-import type { NavSectionId } from '../../types/learning';
+import { NAV_ITEMS } from '../../data/mockData';
+import type { NavSectionId, StudentProfile } from '../../types/learning';
+import { formatCourseBranch } from '../../utils/studentProfileStore';
+import { StudentAvatar } from '../profile/StudentAvatar';
 
 interface SidebarProps {
   activeSection: NavSectionId;
   onSelectSection: (section: NavSectionId) => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
+  profile: StudentProfile;
+  onEditProfile: () => void;
 }
 
 const SECTION_ICONS: Record<NavSectionId, ReactNode> = {
@@ -36,10 +40,17 @@ export function Sidebar({
   onSelectSection,
   isMobileOpen,
   onCloseMobile,
+  profile,
+  onEditProfile,
 }: SidebarProps) {
   const handleSelect = (id: NavSectionId) => {
     onSelectSection(id);
     onCloseMobile();
+  };
+
+  const handleOpenProfile = () => {
+    onCloseMobile();
+    onEditProfile();
   };
 
   return (
@@ -79,9 +90,9 @@ export function Sidebar({
 
           <div className="sidebar-context-pill">
             <span className="sidebar-context-label">
-              {STUDENT_PROFILE.course} · {STUDENT_PROFILE.semester}
+              {formatCourseBranch(profile)} · {profile.semester}
             </span>
-            <span className="sidebar-context-week">{STUDENT_PROFILE.weekLabel}</span>
+            <span className="sidebar-context-week">{profile.weekLabel}</span>
           </div>
 
           <nav className="nav-list">
@@ -122,23 +133,33 @@ export function Sidebar({
         </div>
 
         <div className="sidebar-profile-footer">
-          <div className="avatar-badge" aria-hidden="true">
-            {STUDENT_PROFILE.initials}
-          </div>
-          <div className="sidebar-profile-meta">
-            <div className="sidebar-profile-name">{STUDENT_PROFILE.name}</div>
-            <div className="sidebar-profile-sub">
-              {STUDENT_PROFILE.college} · {STUDENT_PROFILE.streakDays}-day streak
-            </div>
-          </div>
+          <button
+            type="button"
+            className="sidebar-profile-trigger"
+            onClick={handleOpenProfile}
+            aria-label={`Edit profile for ${profile.name}`}
+            title="Edit Student Profile"
+          >
+            <StudentAvatar
+              name={profile.name}
+              initials={profile.initials}
+              avatarId={profile.avatarId}
+            />
+            <span className="sidebar-profile-meta">
+              <span className="sidebar-profile-name">{profile.name}</span>
+              <span className="sidebar-profile-sub">
+                {profile.college} · {profile.streakDays}-day streak
+              </span>
+            </span>
+          </button>
           <button
             type="button"
             className="icon-ghost-btn"
-            onClick={() => handleSelect('ai-teacher')}
-            aria-label="Open AI Teacher preferences"
-            title="AI Teacher preferences"
+            onClick={handleOpenProfile}
+            aria-label="Edit student profile"
+            title="Edit profile"
           >
-            <SlidersHorizontal size={16} />
+            <Pencil size={15} />
           </button>
         </div>
       </aside>

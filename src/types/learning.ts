@@ -130,12 +130,24 @@ export interface PublicLibraryItem {
   license: string;
 }
 
+export type ProfileAvatarId =
+  | 'initials'
+  | 'scholar'
+  | 'coder'
+  | 'explorer'
+  | 'scientist'
+  | 'mentor';
+
 export interface StudentProfile {
   name: string;
   initials: string;
+  avatarId?: ProfileAvatarId;
   college: string;
   course: string;
+  branch?: string;
   semester: string;
+  preferredLanguage?: TeachingLanguage;
+  learningGoals?: string[];
   weekLabel: string;
   streakDays: number;
   languagesLabel: string;

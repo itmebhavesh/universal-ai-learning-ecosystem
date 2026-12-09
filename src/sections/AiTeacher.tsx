@@ -33,17 +33,18 @@ import {
   AI_TEACHER_CONTEXT_MATERIALS,
   AI_TEACHER_LANGUAGES,
   AI_TEACHER_MODES,
-  STUDENT_PROFILE,
 } from '../data/mockData';
 import type {
   AiTeacherApiResponse,
   AiTeacherDocumentCandidate,
   AiTeacherMessage,
   AiTeacherProviderStatus,
+  StudentProfile,
   TeachingLanguage,
   TeachingModeId,
 } from '../types/learning';
 import { retrieveRelevantExcerpts } from '../utils/documentRetrieval';
+import { formatCourseBranch } from '../utils/studentProfileStore';
 import { loadStudyLockerDocumentCatalog } from '../utils/studyContextCatalog';
 
 const AI_TEACHER_STORAGE_KEY = 'uale_ai_teacher_v1';
@@ -62,7 +63,9 @@ interface PersistedAiTeacherState {
   selectedMaterialId: string;
 }
 
-function loadAiTeacherState(): PersistedAiTeacherState {
+function loadAiTeacherState(
+  defaultLanguage: TeachingLanguage
+): PersistedAiTeacherState {
   try {
     const raw = window.localStorage.getItem(AI_TEACHER_STORAGE_KEY);
     if (raw) {
@@ -82,7 +85,7 @@ function loadAiTeacherState(): PersistedAiTeacherState {
         parsed.selectedLanguage === 'हिंदी' ||
         parsed.selectedLanguage === 'ગુજરાતી'
           ? parsed.selectedLanguage
-          : 'English';
+          : defaultLanguage;
       const mode: TeachingModeId =
         parsed.selectedMode === 'concept' ||
         parsed.selectedMode === 'socratic' ||
@@ -110,7 +113,7 @@ function loadAiTeacherState(): PersistedAiTeacherState {
 
   return {
     messages: [],
-    selectedLanguage: 'English',
+    selectedLanguage: defaultLanguage,
     selectedMode: 'concept',
     selectedMaterialId: AI_TEACHER_CONTEXT_MATERIALS[0].id,
   };
@@ -122,8 +125,13 @@ function formatMessageTime(iso: string): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export function AiTeacher() {
-  const initialState = useState(() => loadAiTeacherState())[0];
+interface AiTeacherProps {
+  profile: StudentProfile;
+}
+
+export function AiTeacher({ profile }: AiTeacherProps) {
+  const profileLang = profile.preferredLanguage ?? 'English';
+  const initialState = useState(() => loadAiTeacherState(profileLang))[0];
 
   const [messages, setMessages] = useState<AiTeacherMessage[]>(
     initialState.messages
@@ -131,6 +139,14 @@ export function AiTeacher() {
   const [selectedLanguage, setSelectedLanguage] = useState<TeachingLanguage>(
     initialState.selectedLanguage
   );
+  const prevProfileLangRef = useRef<TeachingLanguage>(profileLang);
+
+  useEffect(() => {
+    if (prevProfileLangRef.current !== profileLang) {
+      prevProfileLangRef.current = profileLang;
+      setSelectedLanguage(profileLang);
+    }
+  }, [profileLang]);
   const [selectedMode, setSelectedMode] = useState<TeachingModeId>(
     initialState.selectedMode
   );
@@ -1071,11 +1087,11 @@ export function AiTeacher() {
             <dl className="ait-context-dl">
               <div className="ait-context-box">
                 <dt>Course</dt>
-                <dd>{STUDENT_PROFILE.course}</dd>
+                <dd>{formatCourseBranch(profile)}</dd>
               </div>
               <div className="ait-context-box">
                 <dt>Semester</dt>
-                <dd>{STUDENT_PROFILE.semester}</dd>
+                <dd>{profile.semester}</dd>
               </div>
             </dl>
 

@@ -520,9 +520,16 @@ export const PUBLIC_LIBRARY_ITEMS: PublicLibraryItem[] = [
 export const STUDENT_PROFILE: StudentProfile = {
   name: 'Aarav Sharma',
   initials: 'AS',
+  avatarId: 'initials',
   college: "St. Xavier's",
   course: 'BCA',
+  branch: 'Computer Applications',
   semester: 'Semester 1',
+  preferredLanguage: 'English',
+  learningGoals: [
+    'Master C pointers & memory addressing',
+    'Complete Semester 1 lab practicals',
+  ],
   weekLabel: 'Wk 09',
   streakDays: 7,
   languagesLabel: 'English, हिंदी & ગુજરાતી',

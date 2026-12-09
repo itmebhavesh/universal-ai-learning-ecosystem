@@ -28,7 +28,6 @@ import {
   INITIAL_STUDY_LOCKER_RESOURCES,
   LEARN_DISCOVERY_RESOURCES,
   LEARN_EXPLORER_CATEGORIES,
-  STUDENT_PROFILE,
   SUGGESTED_NEXT_TOPICS,
 } from '../data/mockData';
 import type {
@@ -38,6 +37,7 @@ import type {
   LearnExplorerCategoryId,
   LockerResourceKind,
   NavSectionId,
+  StudentProfile,
   StudyLockerFolder,
   StudyLockerResource,
 } from '../types/learning';
@@ -144,7 +144,10 @@ function mapResourceTypeToKind(
   return 'txt';
 }
 
-export function LearnSection({ onNavigate }: LearnSectionProps) {
+export function LearnSection({
+  onNavigate,
+  profile,
+}: LearnSectionProps & { profile: StudentProfile }) {
   const initialLearn = useMemo(() => readLearnState(), []);
   const initialLocker = useMemo(() => readLockerState(), []);
 
@@ -388,7 +391,7 @@ export function LearnSection({ onNavigate }: LearnSectionProps) {
         <div className="le-header-top">
           <div className="le-header-copy">
             <span className="le-eyebrow">
-              Hi {STUDENT_PROFILE.name.split(' ')[0]} · Explore at your own pace
+              Hi {profile.name.split(' ')[0]} · Explore at your own pace
             </span>
             <h1 className="le-title">Learn Explorer</h1>
             <p className="le-subtitle">
@@ -831,7 +834,7 @@ export function LearnSection({ onNavigate }: LearnSectionProps) {
               <Flame size={19} className="ait-primary-icon" aria-hidden="true" />
             </div>
             <strong className="le-streak-val">
-              {STUDENT_PROFILE.streakDays} days
+              {profile.streakDays} days
             </strong>
             <span className="le-streak-sub">6.5 hrs explored this week</span>
           </section>

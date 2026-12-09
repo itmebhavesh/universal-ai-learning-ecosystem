@@ -7,14 +7,17 @@ import {
   FileUp,
   Gamepad2,
   Mic,
+  Pencil,
   Search,
   Sparkles,
+  Target,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { ContinueLearningCard } from '../components/dashboard/ContinueLearningCard';
 import { QuickActionItem } from '../components/dashboard/QuickActionItem';
 import { RecentResourceCard } from '../components/dashboard/RecentResourceCard';
 import { TopicChips } from '../components/dashboard/TopicChips';
+import { StudentAvatar } from '../components/profile/StudentAvatar';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import {
   GAME_MISSIONS,
@@ -24,17 +27,23 @@ import {
   INITIAL_LEARN_RESOURCES,
   INITIAL_LOCKER_ITEMS,
   PUBLIC_LIBRARY_ITEMS,
-  STUDENT_PROFILE,
   SUGGESTED_TOPICS,
   TOPIC_MASTERY,
 } from '../data/mockData';
-import type { NavSectionId } from '../types/learning';
+import type { NavSectionId, StudentProfile } from '../types/learning';
+import { formatCourseBranch } from '../utils/studentProfileStore';
 
 interface HomeDashboardProps {
   onNavigate: (section: NavSectionId) => void;
+  profile: StudentProfile;
+  onEditProfile: () => void;
 }
 
-export function HomeDashboard({ onNavigate }: HomeDashboardProps) {
+export function HomeDashboard({
+  onNavigate,
+  profile,
+  onEditProfile,
+}: HomeDashboardProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -154,26 +163,54 @@ export function HomeDashboard({ onNavigate }: HomeDashboardProps) {
           <div className="hd-welcome-copy">
             <div className="hd-welcome-eyebrow-row">
               <span className="hd-eyebrow">
-                Wednesday, Dec 2 · {STUDENT_PROFILE.semester} · {STUDENT_PROFILE.languagesLabel}
+                {profile.college} · {formatCourseBranch(profile)} · {profile.semester} · Preferred: {profile.preferredLanguage ?? 'English'}
               </span>
               <span className="hd-mastery-pill hd-mastery-mobile">
                 <CheckCircle2 size={14} aria-hidden="true" />
-                <span>{STUDENT_PROFILE.overallMasteryPercent}% Mastery</span>
+                <span>{profile.overallMasteryPercent}% Mastery</span>
               </span>
             </div>
             <h1 id="welcome-heading" className="hd-display-title">
-              Good morning, {STUDENT_PROFILE.name.split(' ')[0]}
+              Good morning, {profile.name.split(' ')[0]}
             </h1>
             <p className="hd-welcome-subtitle">
               You have two foundational modules in progress today. Take your time—every concept builds step by step.
             </p>
+            {profile.learningGoals && profile.learningGoals.length > 0 && (
+              <div className="hd-goals-strip" aria-label="Your learning goals">
+                <span className="hd-goals-label">
+                  <Target size={13} aria-hidden="true" />
+                  <span>Goals:</span>
+                </span>
+                {profile.learningGoals.map((goal) => (
+                  <span key={goal} className="hd-goal-pill">
+                    {goal}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="hd-welcome-status">
             <span className="hd-mastery-pill">
               <CheckCircle2 size={15} aria-hidden="true" />
-              <span>On Track · {STUDENT_PROFILE.overallMasteryPercent}% Mastery</span>
+              <span>On Track · {profile.overallMasteryPercent}% Mastery</span>
             </span>
+            <button
+              type="button"
+              className="hd-edit-profile-btn"
+              onClick={onEditProfile}
+              aria-label="Edit student profile"
+            >
+              <StudentAvatar
+                name={profile.name}
+                initials={profile.initials}
+                avatarId={profile.avatarId}
+                size="sm"
+              />
+              <span>Edit Profile</span>
+              <Pencil size={13} aria-hidden="true" />
+            </button>
           </div>
         </div>
 
@@ -291,7 +328,7 @@ export function HomeDashboard({ onNavigate }: HomeDashboardProps) {
                   <StatusBadge status="demo" label="Demo Data" />
                 </div>
                 <p className="hd-muted-md">
-                  {STUDENT_PROFILE.course} {STUDENT_PROFILE.semester} · Core Curriculum Mastery
+                  {formatCourseBranch(profile)} · {profile.semester} · Core Curriculum Mastery
                 </p>
               </div>
               <button
@@ -319,7 +356,7 @@ export function HomeDashboard({ onNavigate }: HomeDashboardProps) {
                 <span className="hd-metric-label">Focused Study</span>
                 <strong className="hd-metric-value">6.5 hrs</strong>
                 <span className="hd-metric-note">
-                  This week · {STUDENT_PROFILE.streakDays}-day streak
+                  This week · {profile.streakDays}-day streak
                 </span>
               </div>
             </div>
@@ -368,7 +405,9 @@ export function HomeDashboard({ onNavigate }: HomeDashboardProps) {
                   <span className="nav-dot" aria-hidden="true" />
                 </div>
                 <span className="hd-muted-sm">Patient · Respectful mentor</span>
-                <span className="hd-mentor-langs">{STUDENT_PROFILE.languagesLabel}</span>
+                <span className="hd-mentor-langs">
+                  {profile.languagesLabel} · Default: {profile.preferredLanguage ?? 'English'}
+                </span>
               </div>
             </header>
 

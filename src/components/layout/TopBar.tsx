@@ -1,14 +1,27 @@
-import { BookOpen, Menu, UserCheck } from 'lucide-react';
-import { NAV_ITEMS, STUDENT_PROFILE } from '../../data/mockData';
-import type { NavSectionId } from '../../types/learning';
+import { BookOpen, Menu, Pencil, UserCheck } from 'lucide-react';
+import { NAV_ITEMS } from '../../data/mockData';
+import type { NavSectionId, StudentProfile } from '../../types/learning';
+import {
+  formatCourseBranch,
+  getShortSemesterLabel,
+} from '../../utils/studentProfileStore';
+import { StudentAvatar } from '../profile/StudentAvatar';
 
 interface TopBarProps {
   activeSection: NavSectionId;
   onOpenMobileMenu: () => void;
   onNavigateHome: () => void;
+  profile: StudentProfile;
+  onEditProfile: () => void;
 }
 
-export function TopBar({ activeSection, onOpenMobileMenu, onNavigateHome }: TopBarProps) {
+export function TopBar({
+  activeSection,
+  onOpenMobileMenu,
+  onNavigateHome,
+  profile,
+  onEditProfile,
+}: TopBarProps) {
   const current = NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
   const usesOwnDesktopHeader =
     activeSection === 'home' ||
@@ -44,10 +57,23 @@ export function TopBar({ activeSection, onOpenMobileMenu, onNavigateHome }: TopB
         </div>
 
         <div className="topbar-right">
-          <span className="mobile-sem-pill">Sem 1</span>
-          <span className="avatar-badge avatar-badge-sm" title={`${STUDENT_PROFILE.name} (Sample Profile)`}>
-            {STUDENT_PROFILE.initials}
+          <span className="mobile-sem-pill">
+            {getShortSemesterLabel(profile.semester)}
           </span>
+          <button
+            type="button"
+            className="avatar-trigger-btn"
+            onClick={onEditProfile}
+            aria-label={`Edit profile for ${profile.name}`}
+            title={`Edit profile · ${profile.name}`}
+          >
+            <StudentAvatar
+              name={profile.name}
+              initials={profile.initials}
+              avatarId={profile.avatarId}
+              size="sm"
+            />
+          </button>
         </div>
       </div>
 
@@ -58,12 +84,19 @@ export function TopBar({ activeSection, onOpenMobileMenu, onNavigateHome }: TopB
             <h1 className="topbar-title">{current.label}</h1>
             <p className="topbar-subtitle">{current.shortDesc}</p>
           </div>
-          <span className="learner-pill" title="Sample student profile">
+          <button
+            type="button"
+            className="learner-pill learner-pill-btn"
+            onClick={onEditProfile}
+            aria-label="Edit student profile"
+            title="Edit student profile"
+          >
             <UserCheck size={15} />
             <span>
-              {STUDENT_PROFILE.course} {STUDENT_PROFILE.semester} (Sample Profile)
+              {formatCourseBranch(profile)} · {profile.semester}
             </span>
-          </span>
+            <Pencil size={13} aria-hidden="true" />
+          </button>
         </div>
       )}
 

@@ -25,13 +25,13 @@ import {
   GAME_ACHIEVEMENT_DEFS,
   GAME_CHALLENGE_CATEGORIES,
   GAME_CHALLENGES,
-  STUDENT_PROFILE,
   STUDY_CIRCLE_DEMO,
 } from '../data/mockData';
 import type {
   ChallengeDifficulty,
   GameCategoryId,
   GameChallenge,
+  StudentProfile,
 } from '../types/learning';
 import {
   clearLearningActivity,
@@ -172,7 +172,7 @@ function getLevelInfo(xp: number): {
   };
 }
 
-export function GameLearning() {
+export function GameLearning({ profile }: { profile: StudentProfile }) {
   const [gameState, setGameState] = useState<PersistedGameState>(() =>
     loadGameState()
   );
@@ -248,17 +248,18 @@ export function GameLearning() {
   }, [selectedCategory, selectedDifficulty]);
 
   const leaderboardEntries = useMemo(() => {
+    const firstName = profile.name.trim().split(' ')[0] || 'Student';
     const combined = [
       ...STUDY_CIRCLE_DEMO.map((m) => ({ ...m, isYou: false })),
       {
         id: 'sc-you',
-        name: `${STUDENT_PROFILE.name.split(' ')[0]} S. (You)`,
+        name: `${firstName} (You)`,
         xp: gameState.totalXp,
         isYou: true,
       },
     ];
     return combined.sort((a, b) => b.xp - a.xp);
-  }, [gameState.totalXp]);
+  }, [gameState.totalXp, profile.name]);
 
   const markCategoryExplored = (catId: GameCategoryId) => {
     setGameState((prev) => {
@@ -512,7 +513,7 @@ export function GameLearning() {
       <header className="gl-header">
         <div className="gl-header-copy">
           <span className="gl-eyebrow">
-            Academic Practice Arena · {STUDENT_PROFILE.name.split(' ')[0]}
+            Academic Practice Arena · {profile.name.split(' ')[0]}
           </span>
           <h1 className="gl-title">Game Learning</h1>
           <p className="gl-subtitle">
