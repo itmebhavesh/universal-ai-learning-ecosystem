@@ -46,10 +46,15 @@ import type {
 import { retrieveRelevantExcerpts } from '../utils/documentRetrieval';
 import { formatCourseBranch } from '../utils/studentProfileStore';
 import { loadStudyLockerDocumentCatalog } from '../utils/studyContextCatalog';
-import { scopedGetItem, scopedSetItem } from '../utils/userStorage';
+import {
+  getActiveUserUid,
+  scopedGetItem,
+  scopedSetItem,
+} from '../utils/userStorage';
 
 const AI_TEACHER_STORAGE_KEY = 'uale_ai_teacher_v1';
 const MAX_CLIENT_PROMPT_PREVIEW = 1000;
+const AUTO_CONTEXT_ID = 'auto';
 
 function getProviderDisplayName(provider: string): string {
   if (provider === 'gemini') return 'Gemini';
@@ -61,11 +66,208 @@ function isLiveRemoteProvider(provider: string, isDemo: boolean): boolean {
   return !isDemo && (provider === 'gemini' || provider === 'openrouter');
 }
 
-const STARTER_PROMPTS = [
-  'Explain the difference between &x and *ptr in C.',
-  'Walk me through Lab_04_Pointer_Swap.c step by step.',
-  'Ask me one beginner question about C pointers.',
-];
+function getStarterPromptsForProfile(profile: StudentProfile): string[] {
+  const mainSubject = profile.mainSubject?.trim();
+  if (mainSubject) {
+    const lower = mainSubject.toLowerCase();
+    if (lower.includes('python')) {
+      return [
+        'Explain Python loops (for and while) with simple step-by-step examples.',
+        'Create a 7-day plan to learn Python basics.',
+        'Quiz me on Python lists and functions one question at a time.',
+      ];
+    }
+    if (lower.includes('math')) {
+      return [
+        'Explain matrix determinants step by step with a 2x2 example.',
+        'Create a structured revision plan for Mathematics.',
+        'Ask me one beginner practice question in Mathematics.',
+      ];
+    }
+    if (lower.includes('bio')) {
+      return [
+        'Explain osmosis and cell membrane transport step by step.',
+        'Create a study roadmap for mastering Biology concepts.',
+        'Quiz me on cellular respiration one question at a time.',
+      ];
+    }
+    if (lower.includes('account')) {
+      return [
+        'Explain Assets = Liabilities + Equity with practical examples.',
+        'Walk me through debits, credits, and trial balance basics.',
+        'Give me one practice Accounting journal entry question.',
+      ];
+    }
+    return [
+      `Create a beginner-to-advanced study roadmap for ${mainSubject}.`,
+      `Explain a foundational concept in ${mainSubject} step by step.`,
+      `Quiz me on ${mainSubject} one question at a time.`,
+    ];
+  }
+
+  const goalText = (profile.learningGoals ?? []).join(' ').toLowerCase();
+  if (goalText.includes('python')) {
+    return [
+      'Create a 7-day plan to learn Python basics.',
+      'Explain Python variables, loops, and lists with simple examples.',
+      'Ask me one beginner Python question to check my understanding.',
+    ];
+  }
+  return [
+    'Create a 7-day plan to learn Python basics.',
+    'Explain how functions and parameters work with a small example.',
+    'Quiz me on a topic of my choice one question at a time.',
+  ];
+}
+
+function inferDynamicTeacherContext(options: {
+  questionText: string;
+  profile: StudentProfile;
+  consentedDocs: AiTeacherDocumentCandidate[];
+  explicitMaterial:
+    | (typeof AI_TEACHER_CONTEXT_MATERIALS)[number]
+    | null;
+}): {
+  subject: string;
+  topic: string;
+  materialTitle?: string;
+  mainSubject?: string;
+  educationLevel?: string;
+  course?: string;
+  semester?: string;
+} {
+  const { questionText, profile, consentedDocs, explicitMaterial } = options;
+  const profileContextMeta = {
+    ...(profile.mainSubject?.trim()
+      ? { mainSubject: profile.mainSubject.trim() }
+      : {}),
+    ...(profile.educationLevel ? { educationLevel: profile.educationLevel } : {}),
+    ...(formatCourseBranch(profile) ? { course: formatCourseBranch(profile) } : {}),
+    ...(profile.semester?.trim() ? { semester: profile.semester.trim() } : {}),
+  };
+
+  if (explicitMaterial) {
+    return {
+      subject: explicitMaterial.subject,
+      topic: explicitMaterial.topic,
+      materialTitle: explicitMaterial.title,
+      ...profileContextMeta,
+    };
+  }
+
+  const lower = questionText.toLowerCase();
+  const isPlan =
+    /\b(plan|roadmap|schedule|week|weekly|7-day|7 day|days|curriculum)\b/.test(
+      lower
+    );
+
+  if (/\b(python|pandas|numpy|django|flask|pip|tuple|dict)\b/.test(lower)) {
+    return {
+      subject: 'Python Programming',
+      topic: isPlan
+        ? 'Python Learning Plan & Fundamentals'
+        : 'Syntax, Data Types & Problem Solving',
+      ...profileContextMeta,
+    };
+  }
+
+  if (/\b(javascript|typescript|react|html|css|dom|frontend|web dev)\b/.test(lower)) {
+    return {
+      subject: 'Web Development',
+      topic: isPlan
+        ? 'Web Development Roadmap'
+        : 'HTML, CSS & JavaScript Concepts',
+      ...profileContextMeta,
+    };
+  }
+
+  if (/\b(pointer|pointers|printf|scanf|malloc|calloc|c language|c program|\*p|&x)\b/.test(lower)) {
+    return {
+      subject: 'C Programming',
+      topic: 'Variables, Functions & Memory Concepts',
+      ...profileContextMeta,
+    };
+  }
+
+  if (/\b(data structure|algorithm|linked list|stack|queue|tree|graph|sorting|big o)\b/.test(lower)) {
+    return {
+      subject: 'Data Structures & Algorithms',
+      topic: 'Core Structures & Complexity',
+      ...profileContextMeta,
+    };
+  }
+
+  if (/\b(matrix|matrices|determinant|calculus|algebra|probability|set theory|math|equation)\b/.test(lower)) {
+    return {
+      subject: 'Mathematics',
+      topic: 'Concepts & Step-by-Step Problem Solving',
+      ...profileContextMeta,
+    };
+  }
+
+  if (/\b(biology|cell|osmosis|mitochondria|dna|rna|enzyme|photosynthesis|genetics)\b/.test(lower)) {
+    return {
+      subject: 'Biology',
+      topic: 'Cellular Processes, Genetics & Life Sciences',
+      ...profileContextMeta,
+    };
+  }
+
+  if (/\b(accounting|ledger|balance sheet|debit|credit|equity|liabilities|journal entry)\b/.test(lower)) {
+    return {
+      subject: 'Accounting',
+      topic: 'Ledgers, Statements & Core Rules',
+      ...profileContextMeta,
+    };
+  }
+
+  if (/\b(binary|cpu|operating system|sql|database|network|computer architecture|logic gate)\b/.test(lower)) {
+    return {
+      subject: 'Computer Science',
+      topic: 'Core Computing Fundamentals',
+      ...profileContextMeta,
+    };
+  }
+
+  if (/\b(physics|chemistry|circuit|ohm|thermodynamics|science)\b/.test(lower)) {
+    return {
+      subject: 'Science',
+      topic: 'Core Principles & Examples',
+      ...profileContextMeta,
+    };
+  }
+
+  if (consentedDocs.length > 0) {
+    return {
+      subject: consentedDocs[0].subjectName || profile.mainSubject?.trim() || 'Study Locker Notes',
+      topic: `Grounded Q&A · ${consentedDocs[0].title}`,
+      materialTitle: consentedDocs[0].title,
+      ...profileContextMeta,
+    };
+  }
+
+  if (profile.mainSubject?.trim()) {
+    return {
+      subject: profile.mainSubject.trim(),
+      topic: isPlan
+        ? `${profile.mainSubject.trim()} Study Plan`
+        : `${profile.mainSubject.trim()} Study Session`,
+      ...profileContextMeta,
+    };
+  }
+
+  const primaryGoal = (profile.learningGoals ?? [])[0]?.trim();
+  const fallbackSubject =
+    primaryGoal ||
+    formatCourseBranch(profile) ||
+    'General Learning';
+
+  return {
+    subject: fallbackSubject,
+    topic: isPlan ? 'Structured Study Plan' : 'Guided Study Session',
+    ...profileContextMeta,
+  };
+}
 
 interface PersistedAiTeacherState {
   messages: AiTeacherMessage[];
@@ -105,11 +307,12 @@ function loadAiTeacherState(
           : 'concept';
       const materialId =
         typeof parsed.selectedMaterialId === 'string' &&
-        AI_TEACHER_CONTEXT_MATERIALS.some(
-          (m) => m.id === parsed.selectedMaterialId
-        )
+        (parsed.selectedMaterialId === AUTO_CONTEXT_ID ||
+          AI_TEACHER_CONTEXT_MATERIALS.some(
+            (m) => m.id === parsed.selectedMaterialId
+          ))
           ? parsed.selectedMaterialId
-          : AI_TEACHER_CONTEXT_MATERIALS[0].id;
+          : AUTO_CONTEXT_ID;
 
       return {
         messages: validMessages,
@@ -126,7 +329,7 @@ function loadAiTeacherState(
     messages: [],
     selectedLanguage: defaultLanguage,
     selectedMode: 'concept',
-    selectedMaterialId: AI_TEACHER_CONTEXT_MATERIALS[0].id,
+    selectedMaterialId: AUTO_CONTEXT_ID,
   };
 }
 
@@ -193,9 +396,11 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const refreshStudyDocuments = useCallback(async () => {
+    const fetchUid = getActiveUserUid();
     setIsLoadingDocs(true);
     try {
       const catalog = await loadStudyLockerDocumentCatalog();
+      if (getActiveUserUid() !== fetchUid) return;
       setLockerDocuments(catalog);
       const validIds = new Set(
         catalog.filter((doc) => doc.eligible).map((doc) => doc.id)
@@ -203,7 +408,9 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
       setSelectedDocumentIds((prev) => prev.filter((id) => validIds.has(id)));
       setConsentedDocumentIds((prev) => prev.filter((id) => validIds.has(id)));
     } finally {
-      setIsLoadingDocs(false);
+      if (getActiveUserUid() === fetchUid) {
+        setIsLoadingDocs(false);
+      }
     }
   }, []);
 
@@ -245,9 +452,35 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
     AI_TEACHER_MODES.find((mode) => mode.id === selectedMode) ??
     AI_TEACHER_MODES[0];
 
-  const selectedMaterial =
-    AI_TEACHER_CONTEXT_MATERIALS.find((m) => m.id === selectedMaterialId) ??
-    AI_TEACHER_CONTEXT_MATERIALS[0];
+  const explicitSampleMaterial =
+    selectedMaterialId === AUTO_CONTEXT_ID
+      ? null
+      : AI_TEACHER_CONTEXT_MATERIALS.find((m) => m.id === selectedMaterialId) ??
+        null;
+
+  const starterPrompts = getStarterPromptsForProfile(profile);
+
+  const selectedDocs = lockerDocuments.filter((doc) =>
+    selectedDocumentIds.includes(doc.id)
+  );
+  const consentedDocs = lockerDocuments.filter((doc) =>
+    consentedDocumentIds.includes(doc.id)
+  );
+  const hasActiveSharingConsent = consentedDocs.length > 0;
+  const hasUnconsentedSelections = selectedDocumentIds.some(
+    (id) => !consentedDocumentIds.includes(id)
+  );
+
+  const latestConversationPrompt =
+    [...messages].reverse().find((m) => m.role === 'user')?.content ??
+    draftMessage;
+
+  const activeTeacherContext = inferDynamicTeacherContext({
+    questionText: latestConversationPrompt,
+    profile,
+    consentedDocs,
+    explicitMaterial: explicitSampleMaterial,
+  });
 
   const renderModeIcon = (id: TeachingModeId) => {
     switch (id) {
@@ -261,6 +494,10 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
   };
 
   const requestTeacherReply = async (conversationToSend: AiTeacherMessage[]) => {
+    const requestUid = getActiveUserUid();
+    const requestMode = selectedMode;
+    const requestLanguage = selectedLanguage;
+
     setIsLoading(true);
     setErrorMessage(null);
     setLastFailedMessages(null);
@@ -279,18 +516,23 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
           })
         : null;
 
+      if (getActiveUserUid() !== requestUid) return;
+
+      const resolvedContext = inferDynamicTeacherContext({
+        questionText: latestUserMessage,
+        profile,
+        consentedDocs,
+        explicitMaterial: explicitSampleMaterial,
+      });
+
       const requestBody: Record<string, unknown> = {
         messages: conversationToSend.slice(-12).map((m) => ({
           role: m.role,
           content: m.content,
         })),
-        mode: selectedMode,
-        language: selectedLanguage,
-        context: {
-          subject: selectedMaterial.subject,
-          topic: selectedMaterial.topic,
-          materialTitle: selectedMaterial.title,
-        },
+        mode: requestMode,
+        language: requestLanguage,
+        context: resolvedContext,
       };
 
       if (canAttachDocuments && retrieval) {
@@ -328,6 +570,8 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
         data = {};
       }
 
+      if (getActiveUserUid() !== requestUid) return;
+
       if (!response.ok || typeof data.reply !== 'string') {
         throw new Error(
           data.error ||
@@ -340,8 +584,8 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
         role: 'assistant',
         content: data.reply,
         timestamp: new Date().toISOString(),
-        mode: data.mode ?? selectedMode,
-        language: data.language ?? selectedLanguage,
+        mode: data.mode ?? requestMode,
+        language: data.language ?? requestLanguage,
         isDemo: data.isDemo ?? true,
         provider: data.provider ?? 'local-demo',
         model: data.model,
@@ -362,6 +606,7 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }, 30);
     } catch (err) {
+      if (getActiveUserUid() !== requestUid) return;
       const msg =
         err instanceof Error && err.message
           ? err.message
@@ -369,7 +614,9 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
       setErrorMessage(msg);
       setLastFailedMessages(conversationToSend);
     } finally {
-      setIsLoading(false);
+      if (getActiveUserUid() === requestUid) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -414,17 +661,6 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
     if (!lastFailedMessages || isLoading) return;
     await requestTeacherReply(lastFailedMessages);
   };
-
-  const selectedDocs = lockerDocuments.filter((doc) =>
-    selectedDocumentIds.includes(doc.id)
-  );
-  const consentedDocs = lockerDocuments.filter((doc) =>
-    consentedDocumentIds.includes(doc.id)
-  );
-  const hasActiveSharingConsent = consentedDocs.length > 0;
-  const hasUnconsentedSelections = selectedDocumentIds.some(
-    (id) => !consentedDocumentIds.includes(id)
-  );
 
   const handleToggleDocumentSelection = (docId: string) => {
     setConsentFeedback(null);
@@ -723,7 +959,7 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
             <div className="ait-chat-topic">
               <Code2 size={18} className="ait-primary-icon" aria-hidden="true" />
               <span className="ait-chat-topic-title">
-                {selectedMaterial.subject} · {selectedMaterial.topic}
+                {activeTeacherContext.subject} · {activeTeacherContext.topic}
               </span>
             </div>
             <div className="ait-chat-badges">
@@ -788,7 +1024,7 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
                   )}
                 </p>
                 <div className="ait-starter-list">
-                  {STARTER_PROMPTS.map((prompt) => (
+                  {starterPrompts.map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
@@ -1114,23 +1350,28 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
 
             <dl className="ait-context-dl">
               <div className="ait-context-box">
-                <dt>Course</dt>
-                <dd>{formatCourseBranch(profile)}</dd>
+                <dt>Main Subject</dt>
+                <dd>{profile.mainSubject?.trim() || 'Auto-Detect'}</dd>
               </div>
               <div className="ait-context-box">
-                <dt>Semester</dt>
-                <dd>{profile.semester}</dd>
+                <dt>Background</dt>
+                <dd>
+                  {formatCourseBranch(profile) ||
+                    profile.educationLevel ||
+                    profile.semester ||
+                    'Self-Paced'}
+                </dd>
               </div>
             </dl>
 
             <div className="ait-context-details">
               <div className="ait-context-field">
                 <span className="ait-field-label">Current Subject</span>
-                <span className="ait-field-value">{selectedMaterial.subject}</span>
+                <span className="ait-field-value">{activeTeacherContext.subject}</span>
               </div>
               <div className="ait-context-field">
                 <span className="ait-field-label">Relevant Topic</span>
-                <span className="ait-field-value-plain">{selectedMaterial.topic}</span>
+                <span className="ait-field-value-plain">{activeTeacherContext.topic}</span>
               </div>
               <div className="ait-context-field">
                 <span className="ait-field-label">Active Mode &amp; Language</span>
@@ -1142,11 +1383,23 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
 
             <div className="ait-materials-section">
               <span className="ait-field-label">
-                Selected Study Material (click to switch context)
+                Context Focus
               </span>
               <div className="ait-materials-list">
+                <button
+                  type="button"
+                  className={`ait-material-row ${selectedMaterialId === AUTO_CONTEXT_ID ? 'active' : ''}`}
+                  onClick={() => setSelectedMaterialId(AUTO_CONTEXT_ID)}
+                  aria-pressed={selectedMaterialId === AUTO_CONTEXT_ID}
+                >
+                  <span className="ait-material-left">
+                    <Sparkles size={17} className="ait-primary-icon" aria-hidden="true" />
+                    <span className="ait-material-name">Auto-detect from your question</span>
+                  </span>
+                  <span className="ait-page-pill">Default</span>
+                </button>
                 {AI_TEACHER_CONTEXT_MATERIALS.map((material) => {
-                  const isActive = material.id === selectedMaterial.id;
+                  const isActive = explicitSampleMaterial?.id === material.id;
                   return (
                     <button
                       key={material.id}
@@ -1154,6 +1407,7 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
                       className={`ait-material-row ${isActive ? 'active' : ''}`}
                       onClick={() => setSelectedMaterialId(material.id)}
                       aria-pressed={isActive}
+                      title="Optional sample topic (illustrative demo reference)"
                     >
                       <span className="ait-material-left">
                         {material.kind === 'code' ? (
@@ -1163,14 +1417,7 @@ export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
                         )}
                         <span className="ait-material-name">{material.title}</span>
                       </span>
-                      {material.isPrivate ? (
-                        <span className="hd-space-badge space-private">
-                          <Lock size={12} aria-hidden="true" />
-                          <span>{material.badgeLabel}</span>
-                        </span>
-                      ) : (
-                        <span className="ait-page-pill">{material.badgeLabel}</span>
-                      )}
+                      <span className="ait-page-pill">Sample</span>
                     </button>
                   );
                 })}

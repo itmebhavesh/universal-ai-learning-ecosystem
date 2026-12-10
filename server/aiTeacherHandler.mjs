@@ -553,6 +553,22 @@ export function validateTeacherPayload(body) {
             typeof context.materialTitle === 'string'
               ? context.materialTitle.slice(0, 120)
               : '',
+          mainSubject:
+            typeof context.mainSubject === 'string'
+              ? context.mainSubject.slice(0, 80)
+              : '',
+          educationLevel:
+            typeof context.educationLevel === 'string'
+              ? context.educationLevel.slice(0, 60)
+              : '',
+          course:
+            typeof context.course === 'string'
+              ? context.course.slice(0, 80)
+              : '',
+          semester:
+            typeof context.semester === 'string'
+              ? context.semester.slice(0, 40)
+              : '',
         }
       : undefined;
 

@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowRight,
   Award,
+  Briefcase,
   Bug,
   Calculator,
   CalendarCheck,
@@ -15,10 +16,12 @@ import {
   Lock,
   Puzzle,
   RotateCcw,
+  Terminal,
   Trophy,
   Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChooseMainSubjectCard } from '../components/dashboard/SubjectPersonalization';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import {
   DAILY_BRAIN_BOOSTER,
@@ -38,6 +41,10 @@ import {
   mapChallengeToProgressSubject,
   recordLearningActivity,
 } from '../utils/learningActivity';
+import {
+  mapSubjectToGameCategory,
+  subjectsMatch,
+} from '../utils/subjectCatalog';
 import { scopedGetItem, scopedSetItem } from '../utils/userStorage';
 
 const GAME_STORAGE_KEY = 'uale_game_learning_v1';
@@ -52,19 +59,57 @@ interface PersistedGameState {
   totalCorrect: number;
   exploredCategoryIds: GameCategoryId[];
   streakDays: number;
+  bestStreakDays: number;
+  lastPracticeDate: string | null;
 }
 
 const DEFAULT_GAME_STATE: PersistedGameState = {
-  totalXp: 1250,
+  totalXp: 0,
   weeklyXpEarned: 0,
   completedChallengeIds: [],
-  unlockedAchievementIds: ['ach-streak'],
+  unlockedAchievementIds: [],
   dailyCompleted: false,
   totalSubmitted: 0,
   totalCorrect: 0,
   exploredCategoryIds: [],
-  streakDays: 5,
+  streakDays: 0,
+  bestStreakDays: 0,
+  lastPracticeDate: null,
 };
+
+function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function advancePracticeStreak(prev: PersistedGameState): {
+  streakDays: number;
+  bestStreakDays: number;
+  lastPracticeDate: string;
+} {
+  const today = getLocalDateKey();
+  if (prev.lastPracticeDate === today) {
+    const current = Math.max(1, prev.streakDays);
+    return {
+      streakDays: current,
+      bestStreakDays: Math.max(prev.bestStreakDays, current),
+      lastPracticeDate: today,
+    };
+  }
+
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterday = getLocalDateKey(yesterdayDate);
+
+  const nextStreak = prev.lastPracticeDate === yesterday ? prev.streakDays + 1 : 1;
+  return {
+    streakDays: nextStreak,
+    bestStreakDays: Math.max(prev.bestStreakDays, nextStreak),
+    lastPracticeDate: today,
+  };
+}
 
 function computeUnlockedAchievements(state: {
   completedChallengeIds: string[];
@@ -105,7 +150,15 @@ function loadGameState(): PersistedGameState {
       const streakDays =
         typeof parsed.streakDays === 'number' && parsed.streakDays >= 0
           ? parsed.streakDays
-          : 5;
+          : 0;
+      const bestStreakDays =
+        typeof parsed.bestStreakDays === 'number' && parsed.bestStreakDays >= 0
+          ? Math.max(parsed.bestStreakDays, streakDays)
+          : streakDays;
+      const lastPracticeDate =
+        typeof parsed.lastPracticeDate === 'string'
+          ? parsed.lastPracticeDate
+          : null;
 
       const unlockedAchievementIds = computeUnlockedAchievements({
         completedChallengeIds,
@@ -136,6 +189,8 @@ function loadGameState(): PersistedGameState {
             : 0,
         exploredCategoryIds,
         streakDays,
+        bestStreakDays,
+        lastPracticeDate,
       };
     }
   } catch {
@@ -173,12 +228,23 @@ function getLevelInfo(xp: number): {
   };
 }
 
-export function GameLearning({ profile }: { profile: StudentProfile }) {
+export function GameLearning({
+  profile,
+  onSelectMainSubject,
+}: {
+  profile: StudentProfile;
+  onSelectMainSubject?: (subjectName: string) => void;
+}) {
   const [gameState, setGameState] = useState<PersistedGameState>(() =>
     loadGameState()
   );
 
-  // Category & Difficulty filters
+  const mainSubject = profile.mainSubject?.trim() || '';
+  const mainSubjectGameCat = mainSubject
+    ? mapSubjectToGameCategory(mainSubject)
+    : null;
+
+  // Category & Difficulty filters (default to 'all' or let user filter cleanly)
   const [selectedCategory, setSelectedCategory] = useState<'all' | GameCategoryId>(
     'all'
   );
@@ -321,6 +387,7 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
       });
       setGameState((prev) => {
         if (prev.dailyCompleted) return prev;
+        const streakUpdate = advancePracticeStreak(prev);
         const nextDaily = true;
         const nextExplored = prev.exploredCategoryIds.includes('daily')
           ? prev.exploredCategoryIds
@@ -329,6 +396,7 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
         const nextWeekly = prev.weeklyXpEarned + DAILY_BRAIN_BOOSTER.xpReward;
         return {
           ...prev,
+          ...streakUpdate,
           totalXp: nextTotalXp,
           weeklyXpEarned: nextWeekly,
           dailyCompleted: nextDaily,
@@ -337,6 +405,7 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
           exploredCategoryIds: nextExplored,
           unlockedAchievementIds: computeUnlockedAchievements({
             ...prev,
+            ...streakUpdate,
             dailyCompleted: nextDaily,
             exploredCategoryIds: nextExplored,
           }),
@@ -347,10 +416,14 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
         text: `Correct (+${DAILY_BRAIN_BOOSTER.xpReward} XP)! ${DAILY_BRAIN_BOOSTER.explanation}`,
       });
     } else {
-      setGameState((prev) => ({
-        ...prev,
-        totalSubmitted: prev.totalSubmitted + 1,
-      }));
+      setGameState((prev) => {
+        const streakUpdate = advancePracticeStreak(prev);
+        return {
+          ...prev,
+          ...streakUpdate,
+          totalSubmitted: prev.totalSubmitted + 1,
+        };
+      });
       setDailyFeedback({
         kind: 'info',
         text: 'Not quite — p holds the memory address of x (&x), so *p = 25 modifies the value stored at x. Take another look and try again!',
@@ -394,11 +467,19 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
       setSessionCorrectCount((prev) => prev + 1);
     }
 
-    setGameState((prev) => ({
-      ...prev,
-      totalSubmitted: prev.totalSubmitted + 1,
-      totalCorrect: prev.totalCorrect + (isCorrect ? 1 : 0),
-    }));
+    setGameState((prev) => {
+      const streakUpdate = advancePracticeStreak(prev);
+      return {
+        ...prev,
+        ...streakUpdate,
+        totalSubmitted: prev.totalSubmitted + 1,
+        totalCorrect: prev.totalCorrect + (isCorrect ? 1 : 0),
+        unlockedAchievementIds: computeUnlockedAchievements({
+          ...prev,
+          ...streakUpdate,
+        }),
+      };
+    });
   };
 
   const handleNextChallengeStep = () => {
@@ -473,6 +554,8 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
 
   const renderCategoryIcon = (id: GameCategoryId) => {
     switch (id) {
+      case 'python':
+        return <Terminal size={19} />;
       case 'programming':
         return <Code2 size={19} />;
       case 'mathematics':
@@ -481,12 +564,20 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
         return <Cpu size={19} />;
       case 'science':
         return <FlaskConical size={19} />;
+      case 'business':
+        return <Briefcase size={19} />;
       case 'logic':
         return <Puzzle size={19} />;
       case 'daily':
         return <CalendarCheck size={19} />;
     }
   };
+
+  const hasPythonGoal =
+    subjectsMatch(mainSubject, 'Python') ||
+    (profile.learningGoals ?? []).some((g) =>
+      g.toLowerCase().includes('python')
+    );
 
   const renderAchievementIcon = (id: string, earned: boolean) => {
     if (!earned) return <Lock size={17} />;
@@ -575,30 +666,64 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
         <div className="gl-hero-copy">
           <div className="gl-arena-pill">
             <Gamepad2 size={15} className="ait-primary-icon" aria-hidden="true" />
-            <span>Learning Arena</span>
+            <span>
+              {mainSubject
+                ? `Practice Arena · Main Subject: ${mainSubject}`
+                : 'Learning Arena'}
+            </span>
           </div>
           <h2 id="arena-hero-heading" className="gl-hero-title">
-            Your next learning adventure starts here.
+            {mainSubject
+              ? `Build lasting mastery in ${mainSubject} through practice.`
+              : 'Your next learning adventure starts here.'}
           </h2>
           <p className="gl-hero-desc">
-            Challenge yourself, earn XP by completing real practice questions, and turn difficult concepts into lasting understanding.
+            {mainSubject && mainSubjectGameCat
+              ? `Challenges matching ${mainSubject} are ready below—earn XP strictly by completing real questions.`
+              : 'Challenge yourself, earn XP by completing real practice questions, and turn difficult concepts into lasting understanding.'}
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-primary gl-hero-cta"
-          onClick={() =>
-            featuredSectionRef.current?.scrollIntoView({
-              behavior: 'smooth',
-              block: 'start',
-            })
-          }
-        >
-          <span>Explore Challenges</span>
-          <ArrowDown size={16} />
-        </button>
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+          {mainSubject && mainSubjectGameCat && (
+            <button
+              type="button"
+              className="btn btn-secondary-outline"
+              onClick={() => {
+                setSelectedCategory(mainSubjectGameCat);
+                featuredSectionRef.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                });
+              }}
+            >
+              <span>Filter: {mainSubject}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary gl-hero-cta"
+            onClick={() =>
+              featuredSectionRef.current?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              })
+            }
+          >
+            <span>Explore Challenges</span>
+            <ArrowDown size={16} />
+          </button>
+        </div>
       </section>
+
+      {!mainSubject && onSelectMainSubject && (
+        <ChooseMainSubjectCard
+          profile={profile}
+          onSelectMainSubject={onSelectMainSubject}
+          title="Choose Your Main Subject for Personalized Quests"
+          description="Select your main subject to quickly highlight matching quizzes and track subject mastery accurately."
+        />
+      )}
 
       {/* 3. Daily Brain Booster + Personal Progress & Study Circle */}
       <div className="gl-daily-progress-grid">
@@ -746,13 +871,15 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
               <div className="gl-stat-tile">
                 <span className="hd-muted-sm">Accuracy</span>
                 <strong className="gl-stat-value secondary">
-                  {gameState.totalSubmitted > 0 ? `${accuracyPercent}%` : '—'}
+                  {gameState.totalSubmitted > 0 ? `${accuracyPercent}%` : 'No data'}
                 </strong>
               </div>
               <div className="gl-stat-tile">
                 <span className="hd-muted-sm">Personal Best</span>
                 <strong className="gl-stat-value">
-                  {gameState.streakDays}-day streak
+                  {gameState.bestStreakDays > 0
+                    ? `${gameState.bestStreakDays}-day streak`
+                    : 'No record'}
                 </strong>
               </div>
             </div>
@@ -764,9 +891,12 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
           >
             <div className="gl-card-head">
               <h3 id="study-circle-heading" className="hd-card-title">
-                BCA Study Circle (Optional)
+                Sample Leaderboard Preview (Optional)
               </h3>
-              <StatusBadge status="demo" label="Demo Circle" />
+              <StatusBadge
+                status="demo"
+                label="Sample Preview — Not Real Rankings"
+              />
             </div>
             <ul className="gl-leaderboard-list">
               {leaderboardEntries.map((member, index) => (
@@ -864,7 +994,9 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
               Featured Challenges
             </h2>
             <p className="hd-muted-md">
-              Guided multi-step missions tailored to your BCA Semester 1 subjects.
+              {hasPythonGoal
+                ? 'Guided multi-step quests — Python Challenges are highlighted based on your learning goal.'
+                : 'Guided multi-step quests across Python, C programming, mathematics, computer science, science, and logic.'}
             </p>
           </div>
 

@@ -28,15 +28,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '../components/ui/StatusBadge';
-import {
-  INITIAL_STUDY_LOCKER_FOLDERS,
-  INITIAL_STUDY_LOCKER_RESOURCES,
-  STUDY_LOCKER_SUBJECTS,
-} from '../data/mockData';
+import { STUDY_LOCKER_SUBJECTS } from '../data/mockData';
 import type {
   LockerResourceKind,
   LockerSpace,
   StoredStudyDocument,
+  StudentProfile,
   StudyLockerFolder,
   StudyLockerResource,
 } from '../types/learning';
@@ -49,7 +46,16 @@ import {
   extractPdfTextByPage,
   MAX_PDF_FILE_BYTES,
 } from '../utils/pdfExtractor';
-import { scopedGetItem, scopedSetItem } from '../utils/userStorage';
+import {
+  formatAcademicSummary,
+  formatCourseBranch,
+} from '../utils/studentProfileStore';
+import { formatCanonicalSubjectLabel, subjectsMatch } from '../utils/subjectCatalog';
+import {
+  getActiveUserUid,
+  scopedGetItem,
+  scopedSetItem,
+} from '../utils/userStorage';
 
 const LOCKER_STORAGE_KEY = 'uale_study_locker_v1';
 
@@ -104,12 +110,18 @@ function loadInitialLockerState(): PersistedLockerState {
     // Fallback cleanly to default mock data if localStorage is unavailable or invalid
   }
   return {
-    folders: INITIAL_STUDY_LOCKER_FOLDERS,
-    resources: INITIAL_STUDY_LOCKER_RESOURCES,
+    folders: [],
+    resources: [],
   };
 }
 
-export function StudyLocker() {
+export function StudyLocker({
+  profile,
+  onEditProfile,
+}: {
+  profile: StudentProfile;
+  onEditProfile?: () => void;
+}) {
   const initialState = useMemo(() => loadInitialLockerState(), []);
 
   const [folders, setFolders] = useState<StudyLockerFolder[]>(initialState.folders);
@@ -120,7 +132,10 @@ export function StudyLocker() {
   // Navigation & filter state
   const [selectedSpace, setSelectedSpace] = useState<LockerSpace>('Private');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(
-    STUDY_LOCKER_SUBJECTS[0].id
+    () =>
+      initialState.folders.length > 0 || initialState.resources.length > 0
+        ? STUDY_LOCKER_SUBJECTS[0].id
+        : null
   );
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -129,11 +144,18 @@ export function StudyLocker() {
   // Tree expand/collapse state
   const [isCollegeExpanded, setIsCollegeExpanded] = useState(true);
   const [isSemesterExpanded, setIsSemesterExpanded] = useState(true);
-  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({
-    'subj-c': true,
-    'subj-math': false,
-    'subj-cf': false,
-  });
+  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
+
+  const displayCollege =
+    profile.college && profile.college.trim()
+      ? profile.college.trim()
+      : 'Personal Workspace';
+  const displayCourse =
+    formatCourseBranch(profile) ||
+    profile.educationLevel ||
+    (profile.mainSubject ? `Focus: ${profile.mainSubject}` : 'Custom Workspace');
+  const displaySemester = profile.semester?.trim() || 'All Levels';
+  const hasDefaultAcademicContext = !profile.college?.trim() && !profile.course?.trim();
 
   // Inline creation panels & preview state
   const [activeDrawerPanel, setActiveDrawerPanel] = useState<
@@ -154,10 +176,7 @@ export function StudyLocker() {
     tone: 'success' | 'warning' | 'error';
     message: string;
   } | null>(null);
-  const [recentActivity, setRecentActivity] = useState<string[]>([
-    'Edited Lab_04_Pointer_Swap.c · 2h ago',
-    'Opened C Programming Notes.pdf · Yesterday',
-  ]);
+  const [recentActivity, setRecentActivity] = useState<string[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -170,11 +189,35 @@ export function StudyLocker() {
     }
   }, [folders, resources]);
 
+  const lockerSubjects = useMemo(() => {
+    const base = [...STUDY_LOCKER_SUBJECTS];
+    const customNames = [
+      profile.mainSubject,
+      ...(profile.selectedSubjects ?? []),
+    ]
+      .filter((s): s is string => Boolean(s && s.trim()))
+      .map((s) => formatCanonicalSubjectLabel(s));
+
+    for (const cname of customNames.reverse()) {
+      if (!base.some((item) => subjectsMatch(item.name, cname))) {
+        base.unshift({
+          id: `subj-custom-${cname.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+          name: cname,
+          code: 'Main',
+          college: profile.college || 'Personal Workspace',
+          course: formatCourseBranch(profile) || 'Self-Paced',
+          semester: profile.semester || 'Personal',
+        });
+      }
+    }
+    return base;
+  }, [profile]);
+
   const activeSubject = useMemo(
     () =>
-      STUDY_LOCKER_SUBJECTS.find((s) => s.id === selectedSubjectId) ??
-      STUDY_LOCKER_SUBJECTS[0],
-    [selectedSubjectId]
+      lockerSubjects.find((s) => s.id === selectedSubjectId) ??
+      lockerSubjects[0],
+    [selectedSubjectId, lockerSubjects]
   );
 
   const activeFolder = useMemo(
@@ -183,9 +226,9 @@ export function StudyLocker() {
   );
 
   const activeSubjectFolders = useMemo(() => {
-    const targetSubjectId = selectedSubjectId ?? STUDY_LOCKER_SUBJECTS[0].id;
+    const targetSubjectId = selectedSubjectId ?? lockerSubjects[0].id;
     return folders.filter((f) => f.subjectId === targetSubjectId);
-  }, [folders, selectedSubjectId]);
+  }, [folders, selectedSubjectId, lockerSubjects]);
 
   const filteredResources = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -197,7 +240,7 @@ export function StudyLocker() {
         const folderName =
           folders.find((f) => f.id === item.folderId)?.name.toLowerCase() ?? '';
         const subjectName =
-          STUDY_LOCKER_SUBJECTS.find((s) => s.id === item.subjectId)?.name.toLowerCase() ??
+          lockerSubjects.find((s) => s.id === item.subjectId)?.name.toLowerCase() ??
           '';
         const matches =
           item.title.toLowerCase().includes(q) ||
@@ -208,17 +251,20 @@ export function StudyLocker() {
       }
       return true;
     });
-  }, [resources, selectedSpace, selectedSubjectId, selectedFolderId, searchQuery, folders]);
+  }, [resources, selectedSpace, selectedSubjectId, selectedFolderId, searchQuery, folders, lockerSubjects]);
 
   const totalBytes = useMemo(
     () => resources.reduce((sum, item) => sum + item.sizeBytes, 0),
     [resources]
   );
 
-  const storagePercent = Math.max(
-    1,
-    Math.min(100, Math.round((totalBytes / (2 * 1024 * 1024 * 1024)) * 100) || 1)
-  );
+  const storagePercent =
+    totalBytes === 0
+      ? 0
+      : Math.max(
+          1,
+          Math.min(100, Math.round((totalBytes / (2 * 1024 * 1024 * 1024)) * 100) || 1)
+        );
 
   const getSubjectCount = (subjectId: string) =>
     resources.filter((r) => r.subjectId === subjectId && r.space === selectedSpace)
@@ -248,7 +294,7 @@ export function StudyLocker() {
     e.preventDefault();
     const trimmed = newFolderName.trim();
     if (!trimmed) return;
-    const targetSubjectId = selectedSubjectId ?? STUDY_LOCKER_SUBJECTS[0].id;
+    const targetSubjectId = selectedSubjectId ?? lockerSubjects[0].id;
 
     const existing = folders.find(
       (f) =>
@@ -282,17 +328,35 @@ export function StudyLocker() {
     setActiveDrawerPanel(null);
   };
 
+  const ensureTargetFolderId = (targetSubjectId: string): string => {
+    if (selectedFolderId) {
+      const activeMatch = folders.find((f) => f.id === selectedFolderId);
+      if (activeMatch) return activeMatch.id;
+    }
+    const existing = folders.find((f) => f.subjectId === targetSubjectId);
+    if (existing) return existing.id;
+
+    const created: StudyLockerFolder = {
+      id: `fld-${targetSubjectId}-notes-${Date.now()}`,
+      subjectId: targetSubjectId,
+      name: 'Notes',
+      isCustom: true,
+    };
+    setFolders((prev) =>
+      prev.some((f) => f.id === created.id) ? prev : [...prev, created]
+    );
+    setExpandedSubjects((prev) => ({ ...prev, [targetSubjectId]: true }));
+    return created.id;
+  };
+
   const handleCreateNote = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = noteTitle.trim();
     const cleanBody = noteBody.trim();
     if (!cleanTitle) return;
 
-    const targetSubjectId = selectedSubjectId ?? STUDY_LOCKER_SUBJECTS[0].id;
-    const targetFolderId =
-      selectedFolderId ??
-      folders.find((f) => f.subjectId === targetSubjectId)?.id ??
-      folders[0].id;
+    const targetSubjectId = selectedSubjectId ?? lockerSubjects[0].id;
+    const targetFolderId = ensureTargetFolderId(targetSubjectId);
 
     const finalTitle = cleanTitle.endsWith('.txt') ? cleanTitle : `${cleanTitle}.txt`;
     const byteLength = new Blob([cleanBody || cleanTitle]).size;
@@ -331,14 +395,12 @@ export function StudyLocker() {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
 
+    const uploadUid = getActiveUserUid();
     const files = Array.from(fileList);
     e.target.value = '';
 
-    const targetSubjectId = selectedSubjectId ?? STUDY_LOCKER_SUBJECTS[0].id;
-    const targetFolderId =
-      selectedFolderId ??
-      folders.find((f) => f.subjectId === targetSubjectId)?.id ??
-      folders[0].id;
+    const targetSubjectId = selectedSubjectId ?? lockerSubjects[0].id;
+    const targetFolderId = ensureTargetFolderId(targetSubjectId);
 
     setExtractionFeedback(null);
 
@@ -405,6 +467,7 @@ export function StudyLocker() {
 
       const result = await extractPdfTextByPage(file, {
         onProgress: ({ currentPage, totalPages }) => {
+          if (getActiveUserUid() !== uploadUid) return;
           setExtractionProgress({
             fileName: file.name,
             currentPage,
@@ -413,11 +476,13 @@ export function StudyLocker() {
         },
       });
 
+      if (getActiveUserUid() !== uploadUid) return;
       setExtractionProgress(null);
 
       if (result.status === 'ready') {
         const storedDoc: StoredStudyDocument = {
           resourceId,
+          ownerUid: uploadUid ?? undefined,
           fileName: file.name,
           pageCount: result.pageCount,
           extractedPageCount: result.extractedPageCount,
@@ -430,6 +495,7 @@ export function StudyLocker() {
         };
 
         const saved = await saveStudyDocument(storedDoc);
+        if (getActiveUserUid() !== uploadUid) return;
         if (!saved) {
           setResources((prev) =>
             prev.map((item) =>
@@ -474,6 +540,7 @@ export function StudyLocker() {
       } else if (result.status === 'scanned_or_empty') {
         await saveStudyDocument({
           resourceId,
+          ownerUid: uploadUid ?? undefined,
           fileName: file.name,
           pageCount: result.pageCount,
           extractedPageCount: result.extractedPageCount,
@@ -483,6 +550,7 @@ export function StudyLocker() {
           extractedAt: new Date().toISOString(),
           pages: result.pages,
         });
+        if (getActiveUserUid() !== uploadUid) return;
 
         setResources((prev) =>
           prev.map((item) =>
@@ -584,7 +652,7 @@ export function StudyLocker() {
     ? `${selectedSubjectId ? activeSubject.name : 'All Subjects'} · ${activeFolder.name}`
     : selectedSubjectId
       ? activeSubject.name
-      : 'All Semester 1 Subjects';
+      : 'All Subjects';
 
   return (
     <div className="sl-root">
@@ -656,7 +724,7 @@ export function StudyLocker() {
               }}
             >
               <Building2 size={15} aria-hidden="true" />
-              <span>ABC College</span>
+              <span>{displayCollege}</span>
             </button>
             <ChevronRight size={14} className="sl-crumb-sep" aria-hidden="true" />
             <button
@@ -667,7 +735,7 @@ export function StudyLocker() {
                 setSelectedFolderId(null);
               }}
             >
-              BCA
+              {displayCourse}
             </button>
             <ChevronRight size={14} className="sl-crumb-sep" aria-hidden="true" />
             <button
@@ -678,7 +746,7 @@ export function StudyLocker() {
                 setSelectedFolderId(null);
               }}
             >
-              Semester 1
+              {displaySemester}
             </button>
             {selectedSubjectId && (
               <>
@@ -743,10 +811,10 @@ export function StudyLocker() {
               setSelectedFolderId(null);
             }}
           >
-            <option value="all">All Semester 1 Subjects</option>
-            {STUDY_LOCKER_SUBJECTS.map((subj) => (
+            <option value="all">All Subjects</option>
+            {lockerSubjects.map((subj) => (
               <option key={subj.id} value={subj.id}>
-                {subj.name} ({subj.code})
+                {subj.name}
               </option>
             ))}
           </select>
@@ -757,33 +825,39 @@ export function StudyLocker() {
           <span className="hd-muted-sm">{activeSubjectFolders.length} folders</span>
         </div>
 
-        <div className="sl-mobile-folders-grid">
-          {activeSubjectFolders.map((folder) => {
-            const isSelected = selectedFolderId === folder.id;
-            return (
-              <button
-                key={folder.id}
-                type="button"
-                className={`sl-mobile-folder-card ${isSelected ? 'active' : ''}`}
-                onClick={() =>
-                  isSelected
-                    ? setSelectedFolderId(null)
-                    : handleSelectFolder(folder.subjectId, folder.id)
-                }
-              >
-                <span className="sl-mobile-folder-left">
-                  {isSelected ? (
-                    <FolderOpen size={17} aria-hidden="true" />
-                  ) : (
-                    <Folder size={17} aria-hidden="true" />
-                  )}
-                  <span className="sl-mobile-folder-name">{folder.name}</span>
-                </span>
-                <span className="sl-folder-count">{getFolderCount(folder.id)}</span>
-              </button>
-            );
-          })}
-        </div>
+        {activeSubjectFolders.length === 0 ? (
+          <p className="hd-muted-sm" style={{ margin: '0.25rem 0 0' }}>
+            No folders yet. Upload a file or tap Create Folder to start organizing.
+          </p>
+        ) : (
+          <div className="sl-mobile-folders-grid">
+            {activeSubjectFolders.map((folder) => {
+              const isSelected = selectedFolderId === folder.id;
+              return (
+                <button
+                  key={folder.id}
+                  type="button"
+                  className={`sl-mobile-folder-card ${isSelected ? 'active' : ''}`}
+                  onClick={() =>
+                    isSelected
+                      ? setSelectedFolderId(null)
+                      : handleSelectFolder(folder.subjectId, folder.id)
+                  }
+                >
+                  <span className="sl-mobile-folder-left">
+                    {isSelected ? (
+                      <FolderOpen size={17} aria-hidden="true" />
+                    ) : (
+                      <Folder size={17} aria-hidden="true" />
+                    )}
+                    <span className="sl-mobile-folder-name">{folder.name}</span>
+                  </span>
+                  <span className="sl-folder-count">{getFolderCount(folder.id)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* 2. 3-Column Desktop Grid: Academic Tree (3) + Center Workspace (6) + Context Summary (3) */}
@@ -792,7 +866,7 @@ export function StudyLocker() {
         <section aria-label="Academic Folder Tree" className="sl-tree-card">
           <div className="sl-tree-header">
             <h2 className="sl-card-heading">Academic Tree</h2>
-            <span className="hd-muted-sm">Sem 1</span>
+            <span className="hd-muted-sm">{displaySemester}</span>
           </div>
 
           <div className="sl-tree-body">
@@ -809,7 +883,7 @@ export function StudyLocker() {
                 <ChevronRight size={15} aria-hidden="true" />
               )}
               <Building2 size={15} aria-hidden="true" />
-              <span>ABC College</span>
+              <span>{displayCollege}</span>
             </button>
 
             {isCollegeExpanded && (
@@ -826,12 +900,12 @@ export function StudyLocker() {
                   ) : (
                     <ChevronRight size={15} aria-hidden="true" />
                   )}
-                  <span>BCA · Semester 1</span>
+                  <span>{formatAcademicSummary(profile)}</span>
                 </button>
 
                 {isSemesterExpanded && (
                   <div className="sl-tree-indent-sm">
-                    {STUDY_LOCKER_SUBJECTS.map((subject) => {
+                    {lockerSubjects.map((subject) => {
                       const isSubjSelected = selectedSubjectId === subject.id;
                       const isExpanded = !!expandedSubjects[subject.id];
                       const subjectFolders = folders.filter(
@@ -901,6 +975,17 @@ export function StudyLocker() {
                     })}
                   </div>
                 )}
+              </div>
+            )}
+            {isCollegeExpanded && hasDefaultAcademicContext && onEditProfile && (
+              <div style={{ marginTop: '0.6rem' }}>
+                <button
+                  type="button"
+                  className="hd-text-link"
+                  onClick={onEditProfile}
+                >
+                  Add college &amp; course details
+                </button>
               </div>
             )}
           </div>
@@ -1132,12 +1217,16 @@ export function StudyLocker() {
                 <p className="sl-empty-title">
                   {selectedSpace !== 'Private'
                     ? `No ${selectedSpace.toLowerCase()} materials yet`
-                    : 'No matching materials in this view'}
+                    : resources.length === 0
+                      ? 'Your Study Locker has no uploaded files yet'
+                      : 'No matching materials in this view'}
                 </p>
                 <p className="sl-empty-desc">
                   {selectedSpace !== 'Private'
                     ? 'All uploaded files and notes remain Private by default and are never shared automatically.'
-                    : 'Try clearing your search, switching folders, or adding a file or private note.'}
+                    : resources.length === 0
+                      ? 'Upload PDF lecture notes, code files, or create a private text note for your subjects.'
+                      : 'Try clearing your search, switching folders, or adding a file or private note.'}
                 </p>
                 <div className="sl-empty-actions">
                   {selectedSpace !== 'Private' ? (
@@ -1156,17 +1245,21 @@ export function StudyLocker() {
                         onClick={() => fileInputRef.current?.click()}
                       >
                         <Upload size={15} />
-                        <span>Upload File</span>
+                        <span>Upload Notes / PDF</span>
                       </button>
                       <button
                         type="button"
                         className="btn btn-secondary-outline"
                         onClick={() => {
-                          setSearchQuery('');
-                          setSelectedFolderId(null);
+                          if (resources.length === 0) {
+                            setActiveDrawerPanel('note');
+                          } else {
+                            setSearchQuery('');
+                            setSelectedFolderId(null);
+                          }
                         }}
                       >
-                        Reset Filters
+                        {resources.length === 0 ? 'Add Private Note' : 'Reset Filters'}
                       </button>
                     </>
                   )}
@@ -1358,9 +1451,7 @@ export function StudyLocker() {
             <div className="sl-summary-subject">
               <span className="ait-field-label">Selected Subject</span>
               <span className="ait-field-value">
-                {selectedSubjectId
-                  ? `${activeSubject.name} (${activeSubject.code})`
-                  : 'All Semester 1 Subjects'}
+                {selectedSubjectId ? activeSubject.name : 'All Subjects'}
               </span>
             </div>
 
@@ -1371,15 +1462,17 @@ export function StudyLocker() {
               </div>
               <div className="sl-stat-box">
                 <span className="ait-field-label">Folders</span>
-                <strong className="sl-stat-num">{activeSubjectFolders.length}</strong>
+                <strong className="sl-stat-num">{folders.length}</strong>
               </div>
             </div>
 
             <div className="sl-storage-block">
               <div className="sl-storage-row">
-                <span className="ait-field-label">Local metadata</span>
+                <span className="ait-field-label">Local storage</span>
                 <span className="sl-storage-val">
-                  {formatFileSize(totalBytes)} / 2 GB (Demo)
+                  {resources.length === 0
+                    ? '0 B stored locally'
+                    : `${formatFileSize(totalBytes)} stored locally`}
                 </span>
               </div>
               <div className="hd-progress-track">
@@ -1392,11 +1485,15 @@ export function StudyLocker() {
 
             <div className="sl-activity-block">
               <span className="ait-field-label">Recent activity</span>
-              <ul className="sl-activity-list">
-                {recentActivity.map((entry, idx) => (
-                  <li key={`${entry}-${idx}`}>{entry}</li>
-                ))}
-              </ul>
+              {recentActivity.length === 0 ? (
+                <p className="hd-muted-sm">No uploads or notes in this session yet.</p>
+              ) : (
+                <ul className="sl-activity-list">
+                  {recentActivity.map((entry, idx) => (
+                    <li key={`${entry}-${idx}`}>{entry}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           </section>
 

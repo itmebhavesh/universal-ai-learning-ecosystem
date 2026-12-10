@@ -80,9 +80,16 @@ export function clearLearningActivity(): void {
 export function mapChallengeToProgressSubject(
   challengeId: string
 ): ProgressSubjectName {
+  if (challengeId.startsWith('ch-py-')) {
+    return 'Python';
+  }
   switch (challengeId) {
     case 'ch-math':
       return 'Mathematics';
+    case 'ch-biology':
+      return 'Biology';
+    case 'ch-accounting':
+      return 'Accounting';
     case 'ch-logic':
       return 'Computer Fundamentals';
     case 'ch-dsa':

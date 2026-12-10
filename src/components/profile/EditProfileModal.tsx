@@ -10,15 +10,23 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AI_TEACHER_LANGUAGES } from '../../data/mockData';
 import type {
+  EducationLevel,
   ProfileAvatarId,
   StudentProfile,
   TeachingLanguage,
 } from '../../types/learning';
 import {
   computeInitials,
+  formatAcademicSummary,
   PROFILE_AVATARS,
   SEMESTER_OPTIONS,
 } from '../../utils/studentProfileStore';
+import {
+  EDUCATION_LEVEL_OPTIONS,
+  formatCanonicalSubjectLabel,
+  POPULAR_SUBJECT_CHOICES,
+  subjectsMatch,
+} from '../../utils/subjectCatalog';
 import { StudentAvatar } from './StudentAvatar';
 
 interface EditProfileModalProps {
@@ -31,9 +39,6 @@ interface EditProfileModalProps {
 
 interface FieldErrors {
   name?: string;
-  college?: string;
-  course?: string;
-  semester?: string;
 }
 
 export function EditProfileModal({
@@ -47,10 +52,17 @@ export function EditProfileModal({
   const [avatarId, setAvatarId] = useState<ProfileAvatarId>(
     profile.avatarId ?? 'initials'
   );
-  const [college, setCollege] = useState(profile.college);
-  const [course, setCourse] = useState(profile.course);
+  const [educationLevel, setEducationLevel] = useState<EducationLevel | ''>(
+    profile.educationLevel ?? ''
+  );
+  const [college, setCollege] = useState(profile.college ?? '');
+  const [course, setCourse] = useState(profile.course ?? '');
   const [branch, setBranch] = useState(profile.branch ?? '');
-  const [semester, setSemester] = useState(profile.semester);
+  const [semester, setSemester] = useState(profile.semester ?? '');
+  const [mainSubject, setMainSubject] = useState(profile.mainSubject ?? '');
+  const [selectedSubjects, setSelectedSubjects] = useState<string[]>(
+    profile.selectedSubjects ?? []
+  );
   const [preferredLanguage, setPreferredLanguage] = useState<TeachingLanguage>(
     profile.preferredLanguage ?? 'English'
   );
@@ -67,10 +79,13 @@ export function EditProfileModal({
     if (!isOpen) return;
     setName(profile.name);
     setAvatarId(profile.avatarId ?? 'initials');
-    setCollege(profile.college);
-    setCourse(profile.course);
+    setEducationLevel(profile.educationLevel ?? '');
+    setCollege(profile.college ?? '');
+    setCourse(profile.course ?? '');
     setBranch(profile.branch ?? '');
-    setSemester(profile.semester);
+    setSemester(profile.semester ?? '');
+    setMainSubject(profile.mainSubject ?? '');
+    setSelectedSubjects([...(profile.selectedSubjects ?? [])]);
     setPreferredLanguage(profile.preferredLanguage ?? 'English');
     setLearningGoals([...(profile.learningGoals ?? [])]);
     setGoalDraft('');
@@ -118,21 +133,18 @@ export function EditProfileModal({
     setLearningGoals((prev) => prev.filter((g) => g !== goalToRemove));
   };
 
+  const handleRemoveSelectedSubject = (subjToRemove: string) => {
+    setSelectedSubjects((prev) =>
+      prev.filter((s) => !subjectsMatch(s, subjToRemove))
+    );
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const nextErrors: FieldErrors = {};
 
     if (name.trim().length < 2) {
-      nextErrors.name = 'Please enter your full name (at least 2 characters).';
-    }
-    if (college.trim().length < 2) {
-      nextErrors.college = 'Please enter your college or university name.';
-    }
-    if (!course.trim()) {
-      nextErrors.course = 'Please enter your course (e.g., BCA, B.Tech).';
-    }
-    if (!semester.trim()) {
-      nextErrors.semester = 'Please choose or enter your current semester.';
+      nextErrors.name = 'Please enter your name (at least 2 characters).';
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -140,15 +152,22 @@ export function EditProfileModal({
       return;
     }
 
+    const cleanMain = mainSubject.trim()
+      ? formatCanonicalSubjectLabel(mainSubject)
+      : '';
+
     onSave({
       ...profile,
       name: name.trim(),
       initials: computeInitials(name.trim()),
       avatarId,
+      educationLevel: educationLevel || undefined,
       college: college.trim(),
       course: course.trim(),
       branch: branch.trim(),
       semester: semester.trim(),
+      mainSubject: cleanMain,
+      selectedSubjects: selectedSubjects.filter(Boolean),
       preferredLanguage,
       learningGoals: learningGoals.slice(0, 5),
     });
@@ -158,6 +177,15 @@ export function EditProfileModal({
     setIsConfirmingReset(false);
     onReset();
   };
+
+  const previewSummary = formatAcademicSummary({
+    ...profile,
+    educationLevel: educationLevel || undefined,
+    course,
+    branch,
+    semester,
+    mainSubject,
+  });
 
   return (
     <div
@@ -181,7 +209,7 @@ export function EditProfileModal({
                 Edit Student Profile
               </h2>
               <p className="pm-subtitle">
-                Personalize your academic context across your learning workspace
+                Personalize your background, main subject, and preferred language
               </p>
             </div>
           </div>
@@ -208,9 +236,7 @@ export function EditProfileModal({
                 />
                 <div className="pm-avatar-preview-copy">
                   <strong>{name.trim() || 'Student Name'}</strong>
-                  <span>
-                    {course.trim() || 'Course'} · {semester.trim() || 'Semester'}
-                  </span>
+                  <span>{previewSummary}</span>
                 </div>
               </div>
 
@@ -246,7 +272,7 @@ export function EditProfileModal({
               </div>
             </div>
 
-            {/* Identity & Institution */}
+            {/* Identity & Background */}
             <div className="pm-grid-2">
               <div className="pm-field">
                 <label htmlFor="profile-full-name" className="pm-label">
@@ -265,7 +291,7 @@ export function EditProfileModal({
                       setErrors((prev) => ({ ...prev, name: undefined }));
                     }
                   }}
-                  placeholder="e.g. Aarav Sharma"
+                  placeholder="Your display name"
                   aria-invalid={Boolean(errors.name)}
                 />
                 {errors.name && (
@@ -277,65 +303,95 @@ export function EditProfileModal({
               </div>
 
               <div className="pm-field">
+                <label htmlFor="profile-education-level" className="pm-label">
+                  Learning Background (Optional)
+                </label>
+                <select
+                  id="profile-education-level"
+                  className="input"
+                  value={educationLevel}
+                  onChange={(e) =>
+                    setEducationLevel(e.target.value as EducationLevel | '')
+                  }
+                >
+                  <option value="">Not specified</option>
+                  {EDUCATION_LEVEL_OPTIONS.map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {lvl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Main Subject Focus */}
+            <div className="pm-field">
+              <label htmlFor="profile-main-subject" className="pm-label">
+                Main Learning Subject
+              </label>
+              <input
+                id="profile-main-subject"
+                type="text"
+                className="input"
+                value={mainSubject}
+                maxLength={60}
+                onChange={(e) => setMainSubject(e.target.value)}
+                placeholder="e.g. Python, Mathematics, Biology, Accounting, C Programming"
+              />
+              <div className="subj-chooser-grid" style={{ marginTop: '0.45rem' }}>
+                {POPULAR_SUBJECT_CHOICES.slice(0, 8).map((subj) => {
+                  const isCurrent = subjectsMatch(mainSubject, subj);
+                  return (
+                    <button
+                      key={subj}
+                      type="button"
+                      className={`subj-choice-chip ${isCurrent ? 'active' : ''}`}
+                      onClick={() => setMainSubject(subj)}
+                    >
+                      {subj}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* School / Institution, Course/Class, Branch/Stream & Semester */}
+            <div className="pm-grid-2">
+              <div className="pm-field">
                 <label htmlFor="profile-college" className="pm-label">
-                  College / University <span aria-hidden="true">*</span>
+                  School / College / Institute (Optional)
                 </label>
                 <input
                   id="profile-college"
                   type="text"
-                  className={`input ${errors.college ? 'pm-input-error' : ''}`}
+                  className="input"
                   value={college}
                   maxLength={80}
-                  onChange={(e) => {
-                    setCollege(e.target.value);
-                    if (errors.college) {
-                      setErrors((prev) => ({ ...prev, college: undefined }));
-                    }
-                  }}
-                  placeholder="e.g. St. Xavier's / ABC College"
-                  aria-invalid={Boolean(errors.college)}
+                  onChange={(e) => setCollege(e.target.value)}
+                  placeholder="Leave blank if self-learning"
                 />
-                {errors.college && (
-                  <span className="pm-error-msg" role="alert">
-                    <AlertCircle size={13} aria-hidden="true" />
-                    <span>{errors.college}</span>
-                  </span>
-                )}
               </div>
-            </div>
 
-            {/* Course, Branch & Semester */}
-            <div className="pm-grid-3">
               <div className="pm-field">
                 <label htmlFor="profile-course" className="pm-label">
-                  Course <span aria-hidden="true">*</span>
+                  Class / Degree / Track (Optional)
                 </label>
                 <input
                   id="profile-course"
                   type="text"
-                  className={`input ${errors.course ? 'pm-input-error' : ''}`}
+                  className="input"
                   value={course}
                   maxLength={40}
-                  onChange={(e) => {
-                    setCourse(e.target.value);
-                    if (errors.course) {
-                      setErrors((prev) => ({ ...prev, course: undefined }));
-                    }
-                  }}
-                  placeholder="e.g. BCA, B.Tech"
-                  aria-invalid={Boolean(errors.course)}
+                  onChange={(e) => setCourse(e.target.value)}
+                  placeholder="e.g. Class 12, BSc, BCom, BTech, Diploma, Self-Paced"
                 />
-                {errors.course && (
-                  <span className="pm-error-msg" role="alert">
-                    <AlertCircle size={13} aria-hidden="true" />
-                    <span>{errors.course}</span>
-                  </span>
-                )}
               </div>
+            </div>
 
+            <div className="pm-grid-2">
               <div className="pm-field">
                 <label htmlFor="profile-branch" className="pm-label">
-                  Branch / Stream
+                  Branch / Stream / Focus (Optional)
                 </label>
                 <input
                   id="profile-branch"
@@ -344,17 +400,17 @@ export function EditProfileModal({
                   value={branch}
                   maxLength={60}
                   onChange={(e) => setBranch(e.target.value)}
-                  placeholder="e.g. Computer Science"
+                  placeholder="e.g. Commerce, Biology, Computer Science"
                 />
               </div>
 
               <div className="pm-field">
                 <label htmlFor="profile-semester" className="pm-label">
-                  Current Semester <span aria-hidden="true">*</span>
+                  Class / Semester / Pace (Optional)
                 </label>
                 <select
                   id="profile-semester"
-                  className={`input ${errors.semester ? 'pm-input-error' : ''}`}
+                  className="input"
                   value={
                     SEMESTER_OPTIONS.includes(semester) ? semester : '__custom__'
                   }
@@ -362,29 +418,42 @@ export function EditProfileModal({
                     const val = e.target.value;
                     if (val !== '__custom__') {
                       setSemester(val);
-                      if (errors.semester) {
-                        setErrors((prev) => ({ ...prev, semester: undefined }));
-                      }
                     }
                   }}
                 >
-                  {SEMESTER_OPTIONS.map((sem) => (
+                  <option value="">Not specified</option>
+                  {SEMESTER_OPTIONS.filter(Boolean).map((sem) => (
                     <option key={sem} value={sem}>
                       {sem}
                     </option>
                   ))}
-                  {!SEMESTER_OPTIONS.includes(semester) && (
+                  {semester && !SEMESTER_OPTIONS.includes(semester) && (
                     <option value="__custom__">{semester}</option>
                   )}
                 </select>
-                {errors.semester && (
-                  <span className="pm-error-msg" role="alert">
-                    <AlertCircle size={13} aria-hidden="true" />
-                    <span>{errors.semester}</span>
-                  </span>
-                )}
               </div>
             </div>
+
+            {selectedSubjects.length > 0 && (
+              <div className="pm-field">
+                <span className="pm-label">Additional Selected Subjects</span>
+                <ul className="pm-goals-list" aria-label="Additional selected subjects">
+                  {selectedSubjects.map((subj) => (
+                    <li key={subj} className="pm-goal-chip">
+                      <span>{subj}</span>
+                      <button
+                        type="button"
+                        className="pm-goal-remove"
+                        onClick={() => handleRemoveSelectedSubject(subj)}
+                        aria-label={`Remove subject: ${subj}`}
+                      >
+                        <X size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* Preferred Teaching Language */}
             <div className="pm-field">
@@ -438,7 +507,7 @@ export function EditProfileModal({
                   placeholder={
                     learningGoals.length >= 5
                       ? 'Maximum 5 goals reached'
-                      : 'Add a study goal (e.g. Practice 5 recursion problems)'
+                      : 'Add a study goal (e.g. Master Python functions)'
                   }
                   disabled={learningGoals.length >= 5}
                 />
@@ -476,7 +545,7 @@ export function EditProfileModal({
             <div className="pm-privacy-note" role="note">
               <Lock size={14} aria-hidden="true" />
               <span>
-                Saved locally in this browser only. Do not store sensitive personal information. Profile details stay private and are never sent to Gemini automatically.
+                Saved locally in this browser only. Profile details stay private per user account and Study Locker files are never sent externally without your explicit consent.
               </span>
             </div>
           </div>
@@ -489,7 +558,7 @@ export function EditProfileModal({
                 aria-label="Confirm profile reset"
               >
                 <span>
-                  Restore default profile settings (Aarav Sharma · BCA · Semester 1)? Your Study Locker files and learning progress will not be changed.
+                  Restore blank default profile settings? Your Study Locker files and learning progress will not be changed.
                 </span>
                 <div className="pm-reset-confirm-actions">
                   <button

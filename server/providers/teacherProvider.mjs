@@ -69,7 +69,24 @@ function generateLocalDemoReply({
   } else if (mode === 'socratic') {
     body = `Let's work through "${lastUserMsg.slice(0, 80)}${lastUserMsg.length > 80 ? '...' : ''}" step by step together. Before I give the full answer, what do you think happens first in ${topicLabel}? Take your best guess—mistakes are completely welcome here.`;
   } else if (mode === 'quiz') {
-    body = `Here is a quick ${subjectLabel} check-in question for you:\n\nIf you write \`int x = 10; int *p = &x;\`, what does \`*p\` read—the value \`10\` or the address of \`x\`? Reply with your reasoning and we will verify it together.`;
+    if (lower.includes('python') || subjectLabel.toLowerCase().includes('python')) {
+      body = `Here is a quick **Python** check-in question for you:\n\nSuppose we run:\n\n\`\`\`python\nnums = [2, 4, 6]\nnums.append(8)\nprint(len(nums))\n\`\`\`\n\nWhat number will \`print(len(nums))\` output, and why? Reply with your answer and we will check it together.`;
+    } else if (lower.includes('bio') || subjectLabel.toLowerCase().includes('biology')) {
+      body = `Here is a quick **Biology** quiz question on **${topicLabel}**:\n\nWhen a living cell is placed in pure distilled water, does water move **into** or **out of** the cell during osmosis, and why? Share your reasoning and we will review it together.`;
+    } else if (lower.includes('account') || subjectLabel.toLowerCase().includes('account')) {
+      body = `Here is a quick **Accounting** quiz question:\n\nIf a business buys $400 of office supplies for cash, which account is debited and which account is credited? Share your entry and we will verify it together.`;
+    } else if (lower.includes('pointer') || lower.includes('&x') || lower.includes('*ptr')) {
+      body = `Here is a quick ${subjectLabel} check-in question for you:\n\nIf you write \`int x = 10; int *p = &x;\`, what does \`*p\` read—the value \`10\` or the address of \`x\`? Reply with your reasoning and we will verify it together.`;
+    } else {
+      body = `Here is a quick ${subjectLabel} check-in question on **${topicLabel}**:\n\nIn one or two sentences, how would you apply "${lastUserMsg.slice(0, 70)}${lastUserMsg.length > 70 ? '...' : ''}" to a small concrete example? Share your answer and we will check it together.`;
+    }
+  } else if (
+    (lower.includes('loop') || lower.includes('for') || lower.includes('while')) &&
+    (lower.includes('python') || subjectLabel.toLowerCase().includes('python'))
+  ) {
+    body = `In **Python**, loops repeat a block of code cleanly without manual counter boilerplate:\n\n\`\`\`python\nfor step in range(1, 6):\n    print("Step", step)\n\`\`\`\n\n- **\`for\` loops** iterate directly over sequences (lists, strings, or \`range()\`).\n- **\`while\` loops** keep running while a condition stays \`True\`.\n\nTry modifying the \`range\` bounds and ask if you want a \`while\`-loop practice exercise!`;
+  } else if (lower.includes('python') && (lower.includes('plan') || lower.includes('day') || lower.includes('roadmap'))) {
+    body = `Here is a starter **7-day Python basics plan**:\n\n- **Day 1–2:** Variables, data types, \`print()\`, input, and arithmetic\n- **Day 3–4:** \`if / elif / else\` conditions and \`for\` / \`while\` loops\n- **Day 5:** Strings, lists, dictionaries, and indexing\n- **Day 6:** Writing reusable functions with parameters and \`return\`\n- **Day 7:** Build a small number-guessing or calculator mini-script`;
   } else if (lower.includes('pointer') || lower.includes('&x') || lower.includes('*ptr')) {
     body = `That is a great question to revisit. Think of memory like numbered lockers: \`&x\` gives the locker number (address) where \`x\` lives, while \`*ptr\` opens the locker stored inside \`ptr\` to read or update its value. Try tracing a 2-line example in your notebook to lock it in.`;
   } else {

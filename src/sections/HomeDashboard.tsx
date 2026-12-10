@@ -4,7 +4,9 @@ import {
   Bot,
   CheckCircle2,
   ClipboardCheck,
+  Compass,
   FileUp,
+  FolderOpen,
   Gamepad2,
   Mic,
   Pencil,
@@ -12,139 +14,275 @@ import {
   Settings,
   Sparkles,
   Target,
+  Upload,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ContinueLearningCard } from '../components/dashboard/ContinueLearningCard';
 import { QuickActionItem } from '../components/dashboard/QuickActionItem';
 import { RecentResourceCard } from '../components/dashboard/RecentResourceCard';
+import {
+  MainSubjectFocusCard,
+  RelatedSubjectsSection,
+} from '../components/dashboard/SubjectPersonalization';
 import { TopicChips } from '../components/dashboard/TopicChips';
 import { StudentAvatar } from '../components/profile/StudentAvatar';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import {
-  GAME_MISSIONS,
-  HOME_CONTINUE_CARDS,
-  HOME_RECENT_RESOURCES,
-  HOME_SUBJECT_PROGRESS,
-  INITIAL_LEARN_RESOURCES,
-  INITIAL_LOCKER_ITEMS,
-  PUBLIC_LIBRARY_ITEMS,
+  FEATURED_LEARNING_PATHS,
+  GAME_CHALLENGES,
+  LEARN_DISCOVERY_RESOURCES,
   SUGGESTED_TOPICS,
-  TOPIC_MASTERY,
 } from '../data/mockData';
-import type { NavSectionId, StudentProfile } from '../types/learning';
-import { formatCourseBranch } from '../utils/studentProfileStore';
+import type {
+  NavSectionId,
+  ProgressSubjectName,
+  StudentProfile,
+  StudyLockerResource,
+} from '../types/learning';
+import { loadLearningActivity } from '../utils/learningActivity';
+import { formatAcademicSummary } from '../utils/studentProfileStore';
+import { scopedGetItem } from '../utils/userStorage';
 
 interface HomeDashboardProps {
   onNavigate: (section: NavSectionId) => void;
   profile: StudentProfile;
   onEditProfile: () => void;
   onOpenAccountSettings?: () => void;
+  onSelectMainSubject: (subjectName: string) => void;
+  onActivateSubject: (subjectName: string) => void;
 }
+
+interface RealGameStats {
+  totalXp: number;
+  completedChallengeIds: string[];
+  totalSubmitted: number;
+  totalCorrect: number;
+}
+
+function readRealLockerResources(): StudyLockerResource[] {
+  try {
+    const raw = scopedGetItem('uale_study_locker_v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { resources?: unknown };
+    if (!Array.isArray(parsed.resources)) return [];
+    return parsed.resources as StudyLockerResource[];
+  } catch {
+    return [];
+  }
+}
+
+function readRealGameStats(): RealGameStats {
+  try {
+    const raw = scopedGetItem('uale_game_learning_v1');
+    if (!raw) {
+      return {
+        totalXp: 0,
+        completedChallengeIds: [],
+        totalSubmitted: 0,
+        totalCorrect: 0,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<RealGameStats>;
+    return {
+      totalXp: typeof parsed.totalXp === 'number' && parsed.totalXp >= 0 ? parsed.totalXp : 0,
+      completedChallengeIds: Array.isArray(parsed.completedChallengeIds)
+        ? parsed.completedChallengeIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      totalSubmitted:
+        typeof parsed.totalSubmitted === 'number' && parsed.totalSubmitted >= 0
+          ? parsed.totalSubmitted
+          : 0,
+      totalCorrect:
+        typeof parsed.totalCorrect === 'number' && parsed.totalCorrect >= 0
+          ? parsed.totalCorrect
+          : 0,
+    };
+  } catch {
+    return {
+      totalXp: 0,
+      completedChallengeIds: [],
+      totalSubmitted: 0,
+      totalCorrect: 0,
+    };
+  }
+}
+
+function computeStreakDaysFromTimestamps(timestamps: string[]): number {
+  if (timestamps.length === 0) return 0;
+  const dateSet = new Set(timestamps.map((ts) => ts.slice(0, 10)));
+  const today = new Date();
+  let streak = 0;
+  for (let offset = 0; offset < 365; offset += 1) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - offset);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const key = `${y}-${m}-${day}`;
+    if (dateSet.has(key)) {
+      streak += 1;
+    } else if (offset > 0) {
+      break;
+    }
+  }
+  return streak;
+}
+
+const SUGGESTED_STARTERS: Array<{
+  id: string;
+  badge: string;
+  title: string;
+  description: string;
+  ctaLabel: string;
+  target: NavSectionId;
+  accent: 'primary' | 'secondary';
+}> = [
+  {
+    id: 'sug-ai-teacher',
+    badge: 'Suggested · AI Tutor',
+    title: 'Ask Sage AI Teacher',
+    description:
+      'Get step-by-step explanations in English, हिंदी, or ગુજરાતી tailored to your pace.',
+    ctaLabel: 'Start Learning',
+    target: 'ai-teacher',
+    accent: 'primary',
+  },
+  {
+    id: 'sug-learn-explorer',
+    badge: 'Suggested · Curriculum',
+    title: 'Explore Subjects & Roadmaps',
+    description:
+      'Browse C Programming, Data Structures, Math, books, GitHub repos, and YouTube guides.',
+    ctaLabel: 'Explore Subjects',
+    target: 'learn',
+    accent: 'secondary',
+  },
+];
 
 export function HomeDashboard({
   onNavigate,
   profile,
   onEditProfile,
   onOpenAccountSettings,
+  onSelectMainSubject,
+  onActivateSubject,
 }: HomeDashboardProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const dashboardSnapshot = useMemo(() => {
+    const lockerResources = readRealLockerResources();
+    const gameStats = readRealGameStats();
+    const activities = loadLearningActivity();
+
+    const accuracyPercent =
+      gameStats.totalSubmitted > 0
+        ? Math.round((gameStats.totalCorrect / gameStats.totalSubmitted) * 100)
+        : 0;
+
+    const totalMinutes = activities.reduce(
+      (sum, ev) => sum + (typeof ev.durationMinutes === 'number' ? ev.durationMinutes : 0),
+      0
+    );
+    const studyHoursLabel =
+      totalMinutes > 0 ? `${(totalMinutes / 60).toFixed(1)} hrs` : '0 hrs';
+
+    const streakDays = computeStreakDaysFromTimestamps(
+      activities.map((a) => a.timestamp)
+    );
+
+    const completedCount =
+      gameStats.completedChallengeIds.length +
+      activities.filter((a) => a.type === 'study_session').length;
+
+    const subjectCounts = new Map<ProgressSubjectName, number>();
+    for (const ev of activities) {
+      subjectCounts.set(ev.subject, (subjectCounts.get(ev.subject) ?? 0) + 1);
+    }
+
+    const subjectBars = Array.from(subjectCounts.entries()).map(([name, count], idx) => ({
+      name,
+      count,
+      percent: Math.min(100, count * 20),
+      accent: idx % 2 === 0 ? 'primary' : 'secondary',
+    }));
+
+    return {
+      lockerResources,
+      gameStats,
+      activities,
+      accuracyPercent,
+      studyHoursLabel,
+      streakDays,
+      completedCount,
+      hasRealProgress:
+        activities.length > 0 ||
+        gameStats.totalSubmitted > 0 ||
+        gameStats.completedChallengeIds.length > 0,
+      subjectBars,
+    };
+  }, []);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
 
-    const lockerMatches = INITIAL_LOCKER_ITEMS.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.subject.toLowerCase().includes(q) ||
-        item.type.toLowerCase().includes(q)
-    ).map((item) => ({
-      id: item.id,
-      title: item.title,
-      meta: `Study Locker • ${item.subject} (${item.type})`,
-      target: 'study-locker' as NavSectionId,
-    }));
+    const lockerMatches = dashboardSnapshot.lockerResources
+      .filter(
+        (item) =>
+          item.title.toLowerCase().includes(q) ||
+          item.fileType.toLowerCase().includes(q)
+      )
+      .map((item) => ({
+        id: `locker-${item.id}`,
+        title: item.title,
+        meta: `My Study Locker · ${item.fileType} (${item.space})`,
+        target: 'study-locker' as NavSectionId,
+      }));
 
-    const learnMatches = INITIAL_LEARN_RESOURCES.filter(
-      (res) =>
-        res.title.toLowerCase().includes(q) ||
-        res.category.toLowerCase().includes(q) ||
-        res.description.toLowerCase().includes(q) ||
-        res.tags.some((t) => t.toLowerCase().includes(q))
-    ).map((res) => ({
-      id: res.id,
-      title: res.title,
-      meta: `Learn Explorer • ${res.category} (${res.level})`,
+    const pathMatches = FEATURED_LEARNING_PATHS.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+    ).map((p) => ({
+      id: `path-${p.id}`,
+      title: p.title,
+      meta: `Suggested Path · ${p.categoryName} (${p.difficulty})`,
       target: 'learn' as NavSectionId,
     }));
 
-    const continueMatches = HOME_CONTINUE_CARDS.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.code.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q)
-    ).map((item) => ({
-      id: item.id,
-      title: item.title,
-      meta: `Continue Learning • ${item.code}`,
-      target: item.targetSection,
+    const learnMatches = LEARN_DISCOVERY_RESOURCES.filter(
+      (res) =>
+        res.title.toLowerCase().includes(q) ||
+        res.source.toLowerCase().includes(q) ||
+        res.resourceType.toLowerCase().includes(q) ||
+        res.categoryId.toLowerCase().includes(q) ||
+        res.description.toLowerCase().includes(q)
+    ).map((res) => ({
+      id: `learn-${res.id}`,
+      title: res.title,
+      meta: `Learn Explorer · ${res.source} (${res.resourceType})`,
+      target: 'learn' as NavSectionId,
     }));
 
-    const recentMatches = HOME_RECENT_RESOURCES.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.subjectAndKind.toLowerCase().includes(q)
-    ).map((item) => ({
-      id: item.id,
-      title: item.title,
-      meta: `Recent Resource • ${item.subjectAndKind} (${item.space})`,
-      target: item.targetSection,
-    }));
-
-    const masteryMatches = TOPIC_MASTERY.filter(
-      (item) =>
-        item.topic.toLowerCase().includes(q) ||
-        item.courseContext.toLowerCase().includes(q)
-    ).map((item) => ({
-      id: item.id,
-      title: item.topic,
-      meta: `Progress • ${item.courseContext} (${item.masteryPercent}% mastery)`,
-      target: 'progress' as NavSectionId,
-    }));
-
-    const missionMatches = GAME_MISSIONS.filter(
+    const missionMatches = GAME_CHALLENGES.filter(
       (m) =>
         m.title.toLowerCase().includes(q) ||
-        m.subject.toLowerCase().includes(q)
+        m.subjectLabel.toLowerCase().includes(q)
     ).map((m) => ({
-      id: m.id,
+      id: `game-${m.id}`,
       title: m.title,
-      meta: `Game Learning • ${m.subject} (+${m.xpReward} XP)`,
+      meta: `Practice Challenge · ${m.subjectLabel} (+${m.xpReward} XP)`,
       target: 'game-learning' as NavSectionId,
     }));
 
-    const communityMatches = PUBLIC_LIBRARY_ITEMS.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-    ).map((item) => ({
-      id: item.id,
-      title: item.title,
-      meta: `Community Library • ${item.category}`,
-      target: 'community' as NavSectionId,
-    }));
-
     return [
-      ...continueMatches,
-      ...recentMatches,
       ...lockerMatches,
+      ...pathMatches,
       ...learnMatches,
-      ...masteryMatches,
       ...missionMatches,
-      ...communityMatches,
     ].slice(0, 6);
-  }, [searchQuery]);
+  }, [searchQuery, dashboardSnapshot.lockerResources]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,6 +296,8 @@ export function HomeDashboard({
     searchInputRef.current?.focus();
   };
 
+  const firstName = profile.name.trim().split(/\s+/)[0] || 'Student';
+
   return (
     <div className="hd-root">
       {/* 1. Welcome Header & Universal Search */}
@@ -166,18 +306,21 @@ export function HomeDashboard({
           <div className="hd-welcome-copy">
             <div className="hd-welcome-eyebrow-row">
               <span className="hd-eyebrow">
-                {profile.college} · {formatCourseBranch(profile)} · {profile.semester} · Preferred: {profile.preferredLanguage ?? 'English'}
+                {profile.college ? `${profile.college} · ` : ''}
+                {formatAcademicSummary(profile)} · Language: {profile.preferredLanguage ?? 'English'}
               </span>
               <span className="hd-mastery-pill hd-mastery-mobile">
                 <CheckCircle2 size={14} aria-hidden="true" />
-                <span>{profile.overallMasteryPercent}% Mastery</span>
+                <span>{dashboardSnapshot.accuracyPercent}% Accuracy</span>
               </span>
             </div>
             <h1 id="welcome-heading" className="hd-display-title">
-              Good morning, {profile.name.split(' ')[0]}
+              Welcome, {firstName}
             </h1>
             <p className="hd-welcome-subtitle">
-              You have two foundational modules in progress today. Take your time—every concept builds step by step.
+              {dashboardSnapshot.hasRealProgress
+                ? 'Pick up your learning momentum—review quizzes, upload notes, or practice with Sage.'
+                : 'Your workspace is ready. Start learning with Sage AI Teacher, upload your notes, or explore subjects at your own pace.'}
             </p>
             {profile.learningGoals && profile.learningGoals.length > 0 && (
               <div className="hd-goals-strip" aria-label="Your learning goals">
@@ -197,7 +340,11 @@ export function HomeDashboard({
           <div className="hd-welcome-status">
             <span className="hd-mastery-pill">
               <CheckCircle2 size={15} aria-hidden="true" />
-              <span>On Track · {profile.overallMasteryPercent}% Mastery</span>
+              <span>
+                {dashboardSnapshot.hasRealProgress
+                  ? `${dashboardSnapshot.accuracyPercent}% Accuracy · ${dashboardSnapshot.gameStats.totalXp} XP`
+                  : '0% Progress · Ready to Start'}
+              </span>
             </span>
             <button
               type="button"
@@ -241,7 +388,7 @@ export function HomeDashboard({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="What do you want to learn today? (e.g. C pointers, binary, PDF)"
+              placeholder="What do you want to learn today? (e.g. C pointers, Python, GitHub)"
               aria-label="What do you want to learn today?"
               className="hd-search-input"
             />
@@ -270,10 +417,10 @@ export function HomeDashboard({
               <div className="hd-search-results-head">
                 <span>
                   {searchResults.length > 0
-                    ? `Showing ${searchResults.length} local match(es) for "${searchQuery.trim()}":`
-                    : `No local sample items matched "${searchQuery.trim()}". Try "Pointers", "Binary", "Karnaugh", or "GitHub".`}
+                    ? `Showing ${searchResults.length} match(es) for "${searchQuery.trim()}":`
+                    : `No matches for "${searchQuery.trim()}". Try "Pointers", "Python", "Math", or "GitHub".`}
                 </span>
-                <StatusBadge status="interactive" label="Local Search" />
+                <StatusBadge status="interactive" label="Search Results" />
               </div>
 
               {searchResults.length > 0 && (
@@ -301,38 +448,65 @@ export function HomeDashboard({
         </div>
       </section>
 
-      {/* 2. Asymmetric Desktop Grid / Reordered Single-Column Mobile */}
+      {/* 1.5 Profile-Driven Main Subject Focus & Related Suggestions */}
+      <MainSubjectFocusCard
+        profile={profile}
+        onSelectMainSubject={onSelectMainSubject}
+        onNavigate={onNavigate}
+        onEditProfile={onEditProfile}
+      />
+
+      {/* 2. Main Dashboard Grid */}
       <div className="hd-main-grid">
-        {/* Desktop Left Column (8 cols) -> uses display:contents on mobile for clean section ordering */}
         <div className="hd-left-col">
-          {/* Continue Learning */}
-          <section aria-labelledby="continue-heading" className="hd-section hd-continue">
+          {/* Suggested Modules (explicitly labelled as suggestions, never fake progress) */}
+          <section aria-labelledby="suggested-heading" className="hd-section hd-continue">
             <div className="hd-section-head">
-              <h2 id="continue-heading" className="hd-section-title">
-                Continue learning
-              </h2>
+              <div className="hd-title-with-badge">
+                <h2 id="suggested-heading" className="hd-section-title">
+                  Suggested starting points
+                </h2>
+                <StatusBadge status="interactive" label="Suggested" />
+              </div>
               <button
                 type="button"
                 className="hd-text-link"
                 onClick={() => onNavigate('learn')}
               >
-                <span>All subjects</span>
+                <span>Explore Subjects</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </button>
             </div>
 
             <div className="hd-continue-grid">
-              {HOME_CONTINUE_CARDS.map((card) => (
-                <ContinueLearningCard
-                  key={card.id}
-                  item={card}
-                  onOpen={onNavigate}
-                />
+              {SUGGESTED_STARTERS.map((item) => (
+                <article key={item.id} className="hd-continue-card">
+                  <div className="hd-continue-top">
+                    <span className="hd-code-badge">{item.badge}</span>
+                    <span className="hd-muted-sm">New</span>
+                  </div>
+                  <h3 className="hd-card-title">{item.title}</h3>
+                  <p className="hd-card-desc">{item.description}</p>
+                  <div className="hd-continue-foot">
+                    <button
+                      type="button"
+                      className={
+                        item.accent === 'primary'
+                          ? 'btn btn-primary'
+                          : 'btn btn-secondary-outline'
+                      }
+                      onClick={() => onNavigate(item.target)}
+                    >
+                      <span>{item.ctaLabel}</span>
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </article>
               ))}
             </div>
           </section>
 
-          {/* Learning Progress */}
+          {/* Learning Progress (Real UID-scoped data only) */}
           <section aria-labelledby="progress-heading" className="hd-panel hd-progress">
             <header className="hd-panel-header">
               <div>
@@ -340,10 +514,17 @@ export function HomeDashboard({
                   <h2 id="progress-heading" className="hd-section-title">
                     Learning progress
                   </h2>
-                  <StatusBadge status="demo" label="Demo Data" />
+                  <StatusBadge
+                    status={dashboardSnapshot.hasRealProgress ? 'interactive' : 'demo'}
+                    label={
+                      dashboardSnapshot.hasRealProgress
+                        ? 'Your Activity'
+                        : 'No Activity Yet'
+                    }
+                  />
                 </div>
                 <p className="hd-muted-md">
-                  {formatCourseBranch(profile)} · {profile.semester} · Core Curriculum Mastery
+                  {formatAcademicSummary(profile)}
                 </p>
               </div>
               <button
@@ -358,49 +539,95 @@ export function HomeDashboard({
 
             <div className="hd-metrics-grid">
               <div className="hd-metric-box">
-                <span className="hd-metric-label">Overall Mastery</span>
-                <strong className="hd-metric-value">68%</strong>
-                <span className="hd-metric-note positive">+6% from last week</span>
-              </div>
-              <div className="hd-metric-box">
-                <span className="hd-metric-label">Topics Practiced</span>
-                <strong className="hd-metric-value">14 / 22</strong>
-                <span className="hd-metric-note">2 ready for review</span>
-              </div>
-              <div className="hd-metric-box">
-                <span className="hd-metric-label">Focused Study</span>
-                <strong className="hd-metric-value">6.5 hrs</strong>
+                <span className="hd-metric-label">Quiz Accuracy</span>
+                <strong className="hd-metric-value">
+                  {dashboardSnapshot.accuracyPercent}%
+                </strong>
                 <span className="hd-metric-note">
-                  This week · {profile.streakDays}-day streak
+                  {dashboardSnapshot.gameStats.totalSubmitted > 0
+                    ? `${dashboardSnapshot.gameStats.totalCorrect}/${dashboardSnapshot.gameStats.totalSubmitted} answers correct`
+                    : 'No quizzes submitted yet'}
+                </span>
+              </div>
+              <div className="hd-metric-box">
+                <span className="hd-metric-label">Completed</span>
+                <strong className="hd-metric-value">
+                  {dashboardSnapshot.completedCount}
+                </strong>
+                <span className="hd-metric-note">
+                  {dashboardSnapshot.gameStats.totalXp > 0
+                    ? `${dashboardSnapshot.gameStats.totalXp} XP earned`
+                    : '0 XP earned yet'}
+                </span>
+              </div>
+              <div className="hd-metric-box">
+                <span className="hd-metric-label">Study Time</span>
+                <strong className="hd-metric-value">
+                  {dashboardSnapshot.studyHoursLabel}
+                </strong>
+                <span className="hd-metric-note">
+                  {dashboardSnapshot.streakDays > 0
+                    ? `${dashboardSnapshot.streakDays}-day active streak`
+                    : 'No active streak yet'}
                 </span>
               </div>
             </div>
 
-            <div className="hd-subject-bars">
-              {HOME_SUBJECT_PROGRESS.map((subject) => (
-                <div key={subject.id} className="hd-subject-row">
-                  <div className="hd-subject-meta">
-                    <span className="hd-subject-name">{subject.label}</span>
-                    <span className="hd-subject-stat">
-                      {subject.percent}% · {subject.fractionLabel}
-                    </span>
-                  </div>
-                  <div
-                    className="hd-progress-track"
-                    role="progressbar"
-                    aria-valuenow={subject.percent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-label={subject.label}
+            {dashboardSnapshot.subjectBars.length === 0 ? (
+              <div className="hd-empty-panel">
+                <p className="hd-empty-title">
+                  You haven&apos;t recorded any study progress yet
+                </p>
+                <p className="hd-empty-copy">
+                  Ask Sage a study question, complete your first practice quiz, or explore a learning path to see real subject metrics here.
+                </p>
+                <div className="hd-empty-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => onNavigate('ai-teacher')}
                   >
-                    <div
-                      className={`hd-progress-fill ${subject.accent}`}
-                      style={{ width: `${subject.percent}%` }}
-                    />
-                  </div>
+                    <Bot size={16} />
+                    <span>Start Learning</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary-outline"
+                    onClick={() => onNavigate('learn')}
+                  >
+                    <Compass size={16} />
+                    <span>Explore Subjects</span>
+                  </button>
                 </div>
-              ))}
-            </div>
+              </div>
+            ) : (
+              <div className="hd-subject-bars">
+                {dashboardSnapshot.subjectBars.map((subject) => (
+                  <div key={subject.name} className="hd-subject-row">
+                    <div className="hd-subject-meta">
+                      <span className="hd-subject-name">{subject.name}</span>
+                      <span className="hd-subject-stat">
+                        {subject.count}{' '}
+                        {subject.count === 1 ? 'activity' : 'activities'}
+                      </span>
+                    </div>
+                    <div
+                      className="hd-progress-track"
+                      role="progressbar"
+                      aria-valuenow={subject.percent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={subject.name}
+                    >
+                      <div
+                        className={`hd-progress-fill ${subject.accent}`}
+                        style={{ width: `${subject.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         </div>
 
@@ -429,7 +656,7 @@ export function HomeDashboard({
             <div className="hd-mentor-body">
               <div className="hd-mentor-quote">
                 <p>
-                  &ldquo;Whenever you are ready, we can walk through pointer dereferencing together—no rush, and we can test each line as we go.&rdquo;
+                  &ldquo;Ask anything without hesitation—every question helps build clear understanding step by step.&rdquo;
                 </p>
               </div>
 
@@ -446,10 +673,10 @@ export function HomeDashboard({
                   type="button"
                   className="btn btn-secondary-outline hd-full-btn"
                   disabled
-                  title="Voice interaction is a planned placeholder; AI API is not connected yet"
+                  title="Voice interaction is planned for a future update"
                 >
                   <Mic size={16} />
-                  <span>Voice Check-In (Placeholder)</span>
+                  <span>Voice Check-In (Coming Soon)</span>
                 </button>
               </div>
             </div>
@@ -462,50 +689,58 @@ export function HomeDashboard({
             </h2>
             <div className="hd-quick-actions-list">
               <QuickActionItem
-                title="Upload to Study Locker"
-                subtitle="Private notes, PDF, or practicals"
+                title="Upload Notes"
+                subtitle="Private PDFs, code & study notes"
                 icon={<FileUp size={18} />}
                 accent="primary"
                 onClick={() => onNavigate('study-locker')}
               />
               <QuickActionItem
-                title="Start 10-Min Practice"
-                subtitle="C Pointers · Guided hints enabled"
-                icon={<ClipboardCheck size={18} />}
+                title="Explore Subjects"
+                subtitle="Programming, math & CS roadmaps"
+                icon={<BookOpen size={18} />}
                 accent="secondary"
                 onClick={() => onNavigate('learn')}
               />
               <QuickActionItem
-                title="Continue Story Mission"
-                subtitle="Mission 4: The Memory Vault"
+                title="Practice Quizzes"
+                subtitle="Earn XP & test understanding"
                 icon={<Gamepad2 size={18} />}
                 accent="tertiary"
                 onClick={() => onNavigate('game-learning')}
               />
               <QuickActionItem
-                title="Browse Study Library"
-                subtitle="18 verified notes & past papers"
-                icon={<BookOpen size={18} />}
+                title="View Progress"
+                subtitle="Review your real quiz accuracy"
+                icon={<ClipboardCheck size={18} />}
                 accent="neutral"
-                onClick={() => onNavigate('community')}
+                onClick={() => onNavigate('progress')}
               />
             </div>
           </section>
         </div>
       </div>
 
-      {/* 3. Recent Resources */}
+      <RelatedSubjectsSection
+        profile={profile}
+        onStartSubject={onActivateSubject}
+      />
+
+      {/* 3. Recent Study Locker Files (Strictly real user files only) */}
       <section aria-labelledby="recent-resources-heading" className="hd-section hd-recent">
         <div className="hd-section-head">
           <div>
             <div className="hd-title-with-badge">
               <h2 id="recent-resources-heading" className="hd-section-title">
-                Recent resources
+                Your Study Locker files
               </h2>
-              <StatusBadge status="demo" label="Mock Locker Files" />
+              <StatusBadge
+                status={dashboardSnapshot.lockerResources.length > 0 ? 'interactive' : 'demo'}
+                label={`${dashboardSnapshot.lockerResources.length} Uploaded`}
+              />
             </div>
             <p className="hd-muted-md">
-              Private files stay only in your Study Locker unless you choose to share them.
+              Only your account&apos;s private uploads and saved study notes appear here.
             </p>
           </div>
           <button
@@ -518,15 +753,60 @@ export function HomeDashboard({
           </button>
         </div>
 
-        <div className="hd-recent-grid">
-          {HOME_RECENT_RESOURCES.map((resource) => (
-            <RecentResourceCard
-              key={resource.id}
-              resource={resource}
-              onOpen={onNavigate}
-            />
-          ))}
-        </div>
+        {dashboardSnapshot.lockerResources.length === 0 ? (
+          <div className="hd-empty-panel hd-empty-wide">
+            <div className="hd-empty-wide-copy">
+              <FolderOpen size={24} className="ait-primary-icon" aria-hidden="true" />
+              <div>
+                <p className="hd-empty-title">No study files uploaded yet</p>
+                <p className="hd-empty-copy">
+                  Upload PDF notes or create private study notes in your Study Locker to access them quickly here and ground Sage AI Teacher answers.
+                </p>
+              </div>
+            </div>
+            <div className="hd-empty-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => onNavigate('study-locker')}
+              >
+                <Upload size={16} />
+                <span>Upload Notes</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary-outline"
+                onClick={() => onNavigate('learn')}
+              >
+                <Compass size={16} />
+                <span>Explore Subjects</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="hd-recent-grid">
+            {dashboardSnapshot.lockerResources.slice(0, 3).map((resource) => (
+              <RecentResourceCard
+                key={resource.id}
+                resource={{
+                  id: resource.id,
+                  title: resource.title,
+                  subjectAndKind: `${resource.fileType} · ${resource.sizeLabel}`,
+                  openedAt: resource.updatedAt,
+                  space: resource.space,
+                  iconKey:
+                    resource.kind === 'pdf'
+                      ? 'pdf'
+                      : resource.kind === 'ppt'
+                        ? 'ppt'
+                        : 'terminal',
+                  targetSection: 'study-locker',
+                }}
+                onOpen={onNavigate}
+              />
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

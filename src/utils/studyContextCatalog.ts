@@ -1,7 +1,4 @@
-import {
-  INITIAL_STUDY_LOCKER_RESOURCES,
-  STUDY_LOCKER_SUBJECTS,
-} from '../data/mockData';
+import { STUDY_LOCKER_SUBJECTS } from '../data/mockData';
 import type {
   AiTeacherDocumentCandidate,
   StudyLockerResource,
@@ -21,9 +18,9 @@ function readLockerResourcesMetadata(): StudyLockerResource[] {
       }
     }
   } catch {
-    // Fallback cleanly to initial mock metadata if localStorage is unavailable
+    // Fallback cleanly to empty locker if storage is unavailable
   }
-  return INITIAL_STUDY_LOCKER_RESOURCES;
+  return [];
 }
 
 function resolveSubjectName(subjectId?: string): string {

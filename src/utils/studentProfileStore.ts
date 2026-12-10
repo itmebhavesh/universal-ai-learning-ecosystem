@@ -1,9 +1,11 @@
 import { STUDENT_PROFILE } from '../data/mockData';
 import type {
+  EducationLevel,
   ProfileAvatarId,
   StudentProfile,
   TeachingLanguage,
 } from '../types/learning';
+import { EDUCATION_LEVEL_OPTIONS } from './subjectCatalog';
 import { scopedGetItem, scopedRemoveItem, scopedSetItem } from './userStorage';
 
 export const STUDENT_PROFILE_STORAGE_KEY = 'uale_student_profile_v1';
@@ -21,6 +23,12 @@ export const PROFILE_AVATARS: Array<{
 ];
 
 export const SEMESTER_OPTIONS = [
+  '',
+  'Class 8',
+  'Class 9',
+  'Class 10',
+  'Class 11',
+  'Class 12',
   'Semester 1',
   'Semester 2',
   'Semester 3',
@@ -29,6 +37,9 @@ export const SEMESTER_OPTIONS = [
   'Semester 6',
   'Semester 7',
   'Semester 8',
+  'Year 1',
+  'Year 2',
+  'Year 3',
   'Self-Paced',
 ];
 
@@ -57,18 +68,37 @@ export function computeInitials(fullName: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function getShortSemesterLabel(semester: string): string {
+export function getShortSemesterLabel(
+  semester: string,
+  fallbackSubject?: string
+): string {
   const trimmed = semester.trim();
+  if (!trimmed) {
+    return fallbackSubject?.trim() ? fallbackSubject.trim().slice(0, 12) : 'Personal';
+  }
   const match = trimmed.match(/^semester\s+(\d+)$/i);
   if (match) return `Sem ${match[1]}`;
-  if (trimmed.length <= 10) return trimmed;
-  return `${trimmed.slice(0, 9)}…`;
+  if (trimmed.length <= 12) return trimmed;
+  return `${trimmed.slice(0, 11)}…`;
 }
 
 export function formatCourseBranch(profile: StudentProfile): string {
-  const course = profile.course.trim();
+  const course = (profile.course || '').trim();
   const branch = (profile.branch || '').trim();
-  return branch ? `${course} · ${branch}` : course;
+  if (course && branch) return `${course} · ${branch}`;
+  return course || branch;
+}
+
+export function formatAcademicSummary(profile: StudentProfile): string {
+  const parts = [
+    profile.educationLevel?.trim(),
+    formatCourseBranch(profile),
+    profile.semester?.trim(),
+  ].filter((part): part is string => Boolean(part));
+
+  if (parts.length > 0) return parts.join(' · ');
+  if (profile.mainSubject?.trim()) return `Main Subject: ${profile.mainSubject.trim()}`;
+  return 'Personal Learning Workspace';
 }
 
 export function loadStudentProfile(uid?: string | null): StudentProfile {
@@ -83,22 +113,37 @@ export function loadStudentProfile(uid?: string | null): StudentProfile {
       typeof parsed.name === 'string' && parsed.name.trim().length >= 2
         ? parsed.name.trim().slice(0, 60)
         : STUDENT_PROFILE.name;
+    const educationLevel: EducationLevel | undefined =
+      parsed.educationLevel && EDUCATION_LEVEL_OPTIONS.includes(parsed.educationLevel)
+        ? parsed.educationLevel
+        : undefined;
     const college =
-      typeof parsed.college === 'string' && parsed.college.trim().length >= 2
+      typeof parsed.college === 'string' &&
+      parsed.college.trim() !== 'My Workspace'
         ? parsed.college.trim().slice(0, 80)
-        : STUDENT_PROFILE.college;
+        : '';
     const course =
-      typeof parsed.course === 'string' && parsed.course.trim().length >= 1
+      typeof parsed.course === 'string'
         ? parsed.course.trim().slice(0, 40)
-        : STUDENT_PROFILE.course;
+        : '';
     const branch =
       typeof parsed.branch === 'string'
         ? parsed.branch.trim().slice(0, 60)
-        : STUDENT_PROFILE.branch;
+        : '';
     const semester =
-      typeof parsed.semester === 'string' && parsed.semester.trim().length >= 1
+      typeof parsed.semester === 'string'
         ? parsed.semester.trim().slice(0, 30)
-        : STUDENT_PROFILE.semester;
+        : '';
+    const mainSubject =
+      typeof parsed.mainSubject === 'string'
+        ? parsed.mainSubject.trim().slice(0, 60)
+        : '';
+    const selectedSubjects = Array.isArray(parsed.selectedSubjects)
+      ? parsed.selectedSubjects
+          .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+          .map((s) => s.trim().slice(0, 60))
+          .slice(0, 12)
+      : [];
     const avatarId: ProfileAvatarId =
       parsed.avatarId && VALID_AVATAR_IDS.has(parsed.avatarId)
         ? parsed.avatarId
@@ -112,17 +157,20 @@ export function loadStudentProfile(uid?: string | null): StudentProfile {
           .filter((g): g is string => typeof g === 'string' && g.trim().length > 0)
           .map((g) => g.trim().slice(0, 80))
           .slice(0, 5)
-      : STUDENT_PROFILE.learningGoals ?? [];
+      : [];
 
     return {
       ...STUDENT_PROFILE,
       name,
       initials: computeInitials(name),
       avatarId,
+      educationLevel,
       college,
       course,
       branch,
       semester,
+      mainSubject,
+      selectedSubjects,
       preferredLanguage,
       learningGoals,
     };
@@ -131,7 +179,10 @@ export function loadStudentProfile(uid?: string | null): StudentProfile {
   }
 }
 
-export function saveStudentProfile(profile: StudentProfile): boolean {
+export function saveStudentProfile(
+  profile: StudentProfile,
+  uid?: string | null
+): boolean {
   try {
     const cleanProfile: StudentProfile = {
       ...STUDENT_PROFILE,
@@ -139,10 +190,16 @@ export function saveStudentProfile(profile: StudentProfile): boolean {
       name: profile.name.trim().slice(0, 60),
       initials: computeInitials(profile.name),
       avatarId: profile.avatarId ?? 'initials',
-      college: profile.college.trim().slice(0, 80),
-      course: profile.course.trim().slice(0, 40),
+      educationLevel: profile.educationLevel,
+      college: (profile.college || '').trim().slice(0, 80),
+      course: (profile.course || '').trim().slice(0, 40),
       branch: (profile.branch || '').trim().slice(0, 60),
-      semester: profile.semester.trim().slice(0, 30),
+      semester: (profile.semester || '').trim().slice(0, 30),
+      mainSubject: (profile.mainSubject || '').trim().slice(0, 60),
+      selectedSubjects: (profile.selectedSubjects ?? [])
+        .map((s) => s.trim().slice(0, 60))
+        .filter((s) => s.length > 0)
+        .slice(0, 12),
       preferredLanguage: profile.preferredLanguage ?? 'English',
       learningGoals: (profile.learningGoals ?? [])
         .map((g) => g.trim().slice(0, 80))
@@ -152,7 +209,7 @@ export function saveStudentProfile(profile: StudentProfile): boolean {
     scopedSetItem(
       STUDENT_PROFILE_STORAGE_KEY,
       JSON.stringify(cleanProfile),
-      undefined
+      uid
     );
     return true;
   } catch {
@@ -168,6 +225,7 @@ export function resetStudentProfile(): StudentProfile {
   }
   return {
     ...STUDENT_PROFILE,
-    learningGoals: [...(STUDENT_PROFILE.learningGoals ?? [])],
+    selectedSubjects: [],
+    learningGoals: [],
   };
 }

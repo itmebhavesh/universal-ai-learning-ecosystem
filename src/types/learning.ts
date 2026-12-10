@@ -138,14 +138,23 @@ export type ProfileAvatarId =
   | 'scientist'
   | 'mentor';
 
+export type EducationLevel =
+  | 'School'
+  | 'College / University'
+  | 'Diploma / Vocational'
+  | 'Self-Learner';
+
 export interface StudentProfile {
   name: string;
   initials: string;
   avatarId?: ProfileAvatarId;
+  educationLevel?: EducationLevel;
   college: string;
   course: string;
   branch?: string;
   semester: string;
+  mainSubject?: string;
+  selectedSubjects?: string[];
   preferredLanguage?: TeachingLanguage;
   learningGoals?: string[];
   weekLabel: string;
@@ -325,10 +334,12 @@ export interface DiscoveryResource {
 }
 
 export type GameCategoryId =
+  | 'python'
   | 'programming'
   | 'mathematics'
   | 'computer-science'
   | 'science'
+  | 'business'
   | 'logic'
   | 'daily';
 
@@ -376,12 +387,7 @@ export interface GameAchievementDef {
   description: string;
 }
 
-export type ProgressSubjectName =
-  | 'C Programming'
-  | 'Mathematics'
-  | 'Computer Fundamentals'
-  | 'Data Structures'
-  | 'Science';
+export type ProgressSubjectName = string;
 
 export type LearningActivityType =
   | 'challenge_completed'

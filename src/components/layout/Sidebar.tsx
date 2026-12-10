@@ -14,7 +14,8 @@ import {
 import type { ReactNode } from 'react';
 import { NAV_ITEMS } from '../../data/mockData';
 import type { NavSectionId, StudentProfile } from '../../types/learning';
-import { formatCourseBranch } from '../../utils/studentProfileStore';
+import { formatAcademicSummary } from '../../utils/studentProfileStore';
+import { scopedGetItem } from '../../utils/userStorage';
 import { LearnovaBrandMark } from '../brand/LearnovaBrandMark';
 import { StudentAvatar } from '../profile/StudentAvatar';
 
@@ -99,9 +100,15 @@ export function Sidebar({
 
           <div className="sidebar-context-pill">
             <span className="sidebar-context-label">
-              {formatCourseBranch(profile)} · {profile.semester}
+              {profile.mainSubject?.trim()
+                ? `Main: ${profile.mainSubject.trim()}`
+                : formatAcademicSummary(profile)}
             </span>
-            <span className="sidebar-context-week">{profile.weekLabel}</span>
+            <span className="sidebar-context-week">
+              {profile.mainSubject?.trim()
+                ? formatAcademicSummary(profile)
+                : 'Choose Main Subject'}
+            </span>
           </div>
 
           <nav className="nav-list">
@@ -157,7 +164,23 @@ export function Sidebar({
             <span className="sidebar-profile-meta">
               <span className="sidebar-profile-name">{profile.name}</span>
               <span className="sidebar-profile-sub">
-                {profile.college} · {profile.streakDays}-day streak
+                {profile.college ? `${profile.college} · ` : ''}
+                {(() => {
+                  let liveStreak = 0;
+                  try {
+                    const raw = scopedGetItem('uale_game_learning_v1');
+                    if (raw) {
+                      const parsed = JSON.parse(raw) as { streakDays?: unknown };
+                      if (typeof parsed.streakDays === 'number' && parsed.streakDays > 0) {
+                        liveStreak = parsed.streakDays;
+                      }
+                    }
+                  } catch {
+                    // Ignore parse failures
+                  }
+                  const streak = Math.max(profile.streakDays, liveStreak);
+                  return streak > 0 ? `${streak}-day streak` : 'New learner';
+                })()}
               </span>
             </span>
           </button>

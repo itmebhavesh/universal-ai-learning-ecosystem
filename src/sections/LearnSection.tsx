@@ -21,11 +21,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChooseMainSubjectCard,
+  RelatedSubjectsSection,
+} from '../components/dashboard/SubjectPersonalization';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import {
   FEATURED_LEARNING_PATHS,
-  INITIAL_STUDY_LOCKER_FOLDERS,
-  INITIAL_STUDY_LOCKER_RESOURCES,
   LEARN_DISCOVERY_RESOURCES,
   LEARN_EXPLORER_CATEGORIES,
   SUGGESTED_NEXT_TOPICS,
@@ -41,6 +43,14 @@ import type {
   StudyLockerFolder,
   StudyLockerResource,
 } from '../types/learning';
+import {
+  loadLearningActivity,
+  recordLearningActivity,
+} from '../utils/learningActivity';
+import {
+  getSubjectLearningPlan,
+  subjectsMatch,
+} from '../utils/subjectCatalog';
 import { scopedGetItem, scopedSetItem } from '../utils/userStorage';
 
 const LOCKER_STORAGE_KEY = 'uale_study_locker_v1';
@@ -60,14 +70,21 @@ interface PersistedLockerState {
   resources: StudyLockerResource[];
 }
 
+export type LearnPathProgressStatus = 'not_started' | 'in_progress' | 'completed';
+
 interface PersistedLearnState {
   customPaths: FeaturedLearningPath[];
   recentTopics: string[];
   activePathId: string | null;
+  pathStatuses: Record<string, LearnPathProgressStatus>;
+  completedUnitIds: string[];
 }
 
 interface LearnSectionProps {
   onNavigate?: (section: NavSectionId) => void;
+  profile: StudentProfile;
+  onSelectMainSubject?: (subjectName: string) => void;
+  onActivateSubject?: (subjectName: string) => void;
 }
 
 function readLockerState(): PersistedLockerState {
@@ -86,8 +103,8 @@ function readLockerState(): PersistedLockerState {
     // Fallback safely to defaults
   }
   return {
-    folders: INITIAL_STUDY_LOCKER_FOLDERS,
-    resources: INITIAL_STUDY_LOCKER_RESOURCES,
+    folders: [],
+    resources: [],
   };
 }
 
@@ -104,13 +121,27 @@ function readLearnState(): PersistedLearnState {
     const raw = scopedGetItem(LEARN_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedLearnState>;
+      const rawStatuses =
+        parsed.pathStatuses && typeof parsed.pathStatuses === 'object'
+          ? parsed.pathStatuses
+          : {};
+      const validStatuses: Record<string, LearnPathProgressStatus> = {};
+      for (const [k, v] of Object.entries(rawStatuses)) {
+        if (v === 'not_started' || v === 'in_progress' || v === 'completed') {
+          validStatuses[k] = v;
+        }
+      }
       return {
         customPaths: Array.isArray(parsed.customPaths) ? parsed.customPaths : [],
         recentTopics: Array.isArray(parsed.recentTopics)
           ? parsed.recentTopics
-          : ['Pointers in C', 'Karnaugh Maps', 'Matrix Rank'],
+          : [],
         activePathId:
           typeof parsed.activePathId === 'string' ? parsed.activePathId : null,
+        pathStatuses: validStatuses,
+        completedUnitIds: Array.isArray(parsed.completedUnitIds)
+          ? parsed.completedUnitIds.filter((id): id is string => typeof id === 'string')
+          : [],
       };
     }
   } catch {
@@ -118,8 +149,10 @@ function readLearnState(): PersistedLearnState {
   }
   return {
     customPaths: [],
-    recentTopics: ['Pointers in C', 'Karnaugh Maps', 'Matrix Rank'],
+    recentTopics: [],
     activePathId: null,
+    pathStatuses: {},
+    completedUnitIds: [],
   };
 }
 
@@ -133,7 +166,7 @@ function mapCategoryToLockerTarget(categoryId: LearnExplorerCategoryId): {
     case 'computer-science':
       return { subjectId: 'subj-cf', folderId: 'fld-cf-notes' };
     default:
-      return { subjectId: 'subj-c', folderId: 'fld-c-notes' };
+      return { subjectId: 'subj-py', folderId: 'fld-py-notes' };
   }
 }
 
@@ -148,7 +181,9 @@ function mapResourceTypeToKind(
 export function LearnSection({
   onNavigate,
   profile,
-}: LearnSectionProps & { profile: StudentProfile }) {
+  onSelectMainSubject,
+  onActivateSubject,
+}: LearnSectionProps) {
   const initialLearn = useMemo(() => readLearnState(), []);
   const initialLocker = useMemo(() => readLockerState(), []);
 
@@ -167,6 +202,20 @@ export function LearnSection({
   const [activePathId, setActivePathId] = useState<string | null>(
     initialLearn.activePathId
   );
+  const [pathStatuses, setPathStatuses] = useState<
+    Record<string, LearnPathProgressStatus>
+  >(initialLearn.pathStatuses);
+  const [completedUnitIds, setCompletedUnitIds] = useState<string[]>(
+    initialLearn.completedUnitIds
+  );
+
+  const mainSubject = profile.mainSubject?.trim() || '';
+  const mainSubjectPlan = mainSubject ? getSubjectLearningPlan(mainSubject) : null;
+  const hasPythonGoal =
+    subjectsMatch(mainSubject, 'Python') ||
+    (profile.learningGoals ?? []).some((goal) =>
+      goal.toLowerCase().includes('python')
+    );
 
   // Sync saved IDs with Study Locker localStorage
   const [savedIds, setSavedIds] = useState<string[]>(() =>
@@ -187,12 +236,31 @@ export function LearnSection({
         customPaths,
         recentTopics,
         activePathId,
+        pathStatuses,
+        completedUnitIds,
       };
       scopedSetItem(LEARN_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage errors
     }
-  }, [customPaths, recentTopics, activePathId]);
+  }, [customPaths, recentTopics, activePathId, pathStatuses, completedUnitIds]);
+
+  const handleToggleUnitComplete = (unitId: string, unitTitle: string) => {
+    const already = completedUnitIds.includes(unitId);
+    setCompletedUnitIds((prev) =>
+      already ? prev.filter((id) => id !== unitId) : [...prev, unitId]
+    );
+    if (!already && mainSubject) {
+      recordLearningActivity({
+        dedupeKey: `learn-unit-${unitId}`,
+        type: 'study_session',
+        title: `Completed topic: ${unitTitle}`,
+        subject: mainSubject,
+        sourceModule: 'Learn Explorer',
+        completed: true,
+      });
+    }
+  };
 
   const pushRecentTopic = (topic: string) => {
     const clean = topic.trim();
@@ -274,6 +342,19 @@ export function LearnSection({
 
   const handleStartPath = (path: FeaturedLearningPath) => {
     setActivePathId(path.id);
+    setPathStatuses((prev) => ({
+      ...prev,
+      [path.id]:
+        prev[path.id] === 'completed' ? 'completed' : 'in_progress',
+    }));
+    pushRecentTopic(path.title);
+  };
+
+  const handleTogglePathCompleted = (path: FeaturedLearningPath) => {
+    setPathStatuses((prev) => ({
+      ...prev,
+      [path.id]: prev[path.id] === 'completed' ? 'in_progress' : 'completed',
+    }));
     pushRecentTopic(path.title);
   };
 
@@ -292,6 +373,17 @@ export function LearnSection({
       const { subjectId, folderId } = mapCategoryToLockerTarget(
         resource.categoryId
       );
+      const nextFolders = lockerState.folders.some((f) => f.id === folderId)
+        ? lockerState.folders
+        : [
+            ...lockerState.folders,
+            {
+              id: folderId,
+              subjectId,
+              name: 'Notes',
+              isCustom: true,
+            },
+          ];
       const savedEntry: StudyLockerResource = {
         id: lockerItemId,
         subjectId,
@@ -306,7 +398,7 @@ export function LearnSection({
         isLocalUpload: true,
       };
       writeLockerState({
-        ...lockerState,
+        folders: nextFolders,
         resources: [savedEntry, ...lockerState.resources],
       });
       setSavedIds((prev) =>
@@ -503,6 +595,83 @@ export function LearnSection({
         </div>
       )}
 
+      {/* Personalized Main Subject Roadmap OR Choose Main Subject */}
+      {mainSubjectPlan ? (
+        <section aria-labelledby="learn-main-subject-heading" className="subj-focus-card">
+          <div className="subj-focus-head">
+            <div>
+              <div className="hd-title-with-badge">
+                <h2 id="learn-main-subject-heading" className="hd-section-title">
+                  {mainSubjectPlan.subject} — Beginner to Advanced Roadmap
+                </h2>
+                <StatusBadge status="interactive" label="Your Main Subject" />
+              </div>
+              <p className="hd-muted-md" style={{ marginTop: '0.25rem' }}>
+                {mainSubjectPlan.overview}
+              </p>
+            </div>
+            {onNavigate && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => onNavigate('ai-teacher')}
+              >
+                <GraduationCap size={16} />
+                <span>Learn with Sage</span>
+              </button>
+            )}
+          </div>
+
+          <div className="subj-roadmap-list">
+            {mainSubjectPlan.units.map((unit) => {
+              const isUnitDone = completedUnitIds.includes(unit.id);
+              return (
+                <article key={unit.id} className="subj-roadmap-step">
+                  <div className="subj-roadmap-step-top">
+                    <span className="subj-level-pill">{unit.level}</span>
+                    <button
+                      type="button"
+                      className={`btn ${isUnitDone ? 'btn-secondary-outline' : 'btn-primary'}`}
+                      style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem' }}
+                      onClick={() => handleToggleUnitComplete(unit.id, unit.title)}
+                    >
+                      {isUnitDone ? 'Completed' : 'Mark Topic Complete'}
+                    </button>
+                  </div>
+                  <h3 className="hd-card-title" style={{ fontSize: '0.94rem' }}>
+                    {unit.title}
+                  </h3>
+                  <p className="hd-muted-sm" style={{ margin: 0 }}>
+                    {unit.explanation}
+                  </p>
+                  <p className="hd-muted-sm" style={{ margin: 0 }}>
+                    <strong>Example:</strong> {unit.practicalExample}
+                  </p>
+                  <p className="hd-muted-sm" style={{ margin: 0 }}>
+                    <strong>Exercise:</strong> {unit.practiceExercise}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        onSelectMainSubject && (
+          <ChooseMainSubjectCard
+            profile={profile}
+            onSelectMainSubject={onSelectMainSubject}
+            description="Choose your main subject to get a structured Beginner-to-Advanced syllabus, worked examples, practice exercises, and matching resources."
+          />
+        )
+      )}
+
+      {onActivateSubject && (
+        <RelatedSubjectsSection
+          profile={profile}
+          onStartSubject={onActivateSubject}
+        />
+      )}
+
       {/* 2. Main 2-Column Layout: Discovery Content (9 cols) + Context Aside (3 cols) */}
       <div className="le-grid">
         {/* Left Discovery Column */}
@@ -567,7 +736,7 @@ export function LearnSection({
                 <h2 id="paths-heading" className="hd-section-title">
                   Featured learning paths
                 </h2>
-                <StatusBadge status="demo" label="Illustrative Progress" />
+                <StatusBadge status="interactive" label="Personal Path Status" />
               </div>
               <span className="hd-muted-sm">{visiblePaths.length} paths</span>
             </div>
@@ -591,7 +760,19 @@ export function LearnSection({
             ) : (
               <div className="le-cards-grid">
                 {visiblePaths.map((path) => {
+                  const pathStatus = pathStatuses[path.id] ?? 'not_started';
                   const isActive = path.id === activePathId;
+                  const isGoalRecommended =
+                    hasPythonGoal &&
+                    path.id === 'path-python' &&
+                    pathStatus === 'not_started';
+                  const displayPercent =
+                    pathStatus === 'completed'
+                      ? 100
+                      : pathStatus === 'in_progress'
+                        ? 35
+                        : 0;
+
                   return (
                     <article
                       key={path.id}
@@ -609,6 +790,9 @@ export function LearnSection({
                             {path.difficulty}
                           </span>
                           <div className="le-path-right-meta">
+                            {isGoalRecommended && (
+                              <span className="pill">Recommended</span>
+                            )}
                             {path.isCustom && (
                               <span className="pill">Custom</span>
                             )}
@@ -619,13 +803,13 @@ export function LearnSection({
                         <h3 className="hd-card-title">{path.title}</h3>
                         <p className="hd-card-desc">{path.description}</p>
 
-                        {path.progressPercent > 0 && (
+                        {displayPercent > 0 && (
                           <div className="hd-progress-track">
                             <div
                               className={`hd-progress-fill ${
-                                path.progressPercent >= 60 ? 'secondary' : 'primary'
+                                pathStatus === 'completed' ? 'secondary' : 'primary'
                               }`}
-                              style={{ width: `${path.progressPercent}%` }}
+                              style={{ width: `${displayPercent}%` }}
                             />
                           </div>
                         )}
@@ -633,11 +817,13 @@ export function LearnSection({
 
                       <div className="le-path-footer">
                         <span className="le-path-status">
-                          {isActive
-                            ? 'Selected'
-                            : path.progressPercent > 0
-                              ? `${path.progressPercent}% complete`
-                              : 'Not started'}
+                          {pathStatus === 'completed'
+                            ? 'Completed'
+                            : pathStatus === 'in_progress' || isActive
+                              ? 'In Progress'
+                              : isGoalRecommended
+                                ? 'Recommended for you'
+                                : 'Not Started'}
                         </span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                           {path.isCustom && (
@@ -651,14 +837,23 @@ export function LearnSection({
                               <Trash2 size={15} />
                             </button>
                           )}
+                          {pathStatus !== 'not_started' && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary-outline le-start-btn"
+                              onClick={() => handleTogglePathCompleted(path)}
+                            >
+                              {pathStatus === 'completed' ? 'Completed' : 'Mark Done'}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            className={`btn ${isActive ? 'btn-secondary-outline' : 'btn-primary'} le-start-btn`}
+                            className={`btn ${pathStatus === 'in_progress' || isActive ? 'btn-secondary-outline' : 'btn-primary'} le-start-btn`}
                             onClick={() => handleStartPath(path)}
                           >
-                            {isActive
-                              ? 'Selected'
-                              : path.progressPercent > 0
+                            {pathStatus === 'completed'
+                              ? 'Review'
+                              : pathStatus === 'in_progress' || isActive
                                 ? 'Continue'
                                 : 'Start Learning'}
                           </button>
@@ -829,34 +1024,51 @@ export function LearnSection({
         {/* Right Learning Context Panel */}
         <aside aria-label="Explorer Context" className="le-aside">
           {/* Learning Streak */}
-          <section className="le-context-card">
-            <div className="le-streak-head">
-              <span className="ait-field-label">Learning streak (Demo)</span>
-              <Flame size={19} className="ait-primary-icon" aria-hidden="true" />
-            </div>
-            <strong className="le-streak-val">
-              {profile.streakDays} days
-            </strong>
-            <span className="le-streak-sub">6.5 hrs explored this week</span>
-          </section>
+          {(() => {
+            const activeDays = new Set(
+              loadLearningActivity().map((ev) => ev.timestamp.slice(0, 10))
+            ).size;
+            return (
+              <section className="le-context-card">
+                <div className="le-streak-head">
+                  <span className="ait-field-label">Learning streak</span>
+                  <Flame size={19} className="ait-primary-icon" aria-hidden="true" />
+                </div>
+                <strong className="le-streak-val">
+                  {activeDays} {activeDays === 1 ? 'day' : 'days'}
+                </strong>
+                <span className="le-streak-sub">
+                  {activeDays > 0
+                    ? `${activeDays} active ${activeDays === 1 ? 'day' : 'days'} recorded`
+                    : 'Complete a challenge or study session to build your streak'}
+                </span>
+              </section>
+            );
+          })()}
 
           {/* Recently Explored */}
           <section className="le-context-card">
             <h2 className="sl-card-heading">Recently explored</h2>
-            <ul className="le-recent-list">
-              {recentTopics.map((topic) => (
-                <li key={topic}>
-                  <button
-                    type="button"
-                    className="le-recent-btn"
-                    onClick={() => setSearchQuery(topic)}
-                  >
-                    <History size={15} className="ait-primary-icon" aria-hidden="true" />
-                    <span>{topic}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {recentTopics.length === 0 ? (
+              <p className="hd-muted-sm">
+                No topics explored yet. Search or click a category to get started.
+              </p>
+            ) : (
+              <ul className="le-recent-list">
+                {recentTopics.map((topic) => (
+                  <li key={topic}>
+                    <button
+                      type="button"
+                      className="le-recent-btn"
+                      onClick={() => setSearchQuery(topic)}
+                    >
+                      <History size={15} className="ait-primary-icon" aria-hidden="true" />
+                      <span>{topic}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           {/* Saved Resources */}
@@ -884,7 +1096,15 @@ export function LearnSection({
           <section className="le-next-card">
             <h2 className="sl-card-heading">Suggested next</h2>
             <div className="le-next-list">
-              {SUGGESTED_NEXT_TOPICS.map((topic) => (
+              {(hasPythonGoal
+                ? [
+                    'Python Functions & Loops',
+                    'Lists, Tuples & Dictionaries',
+                    'Python Exception Handling',
+                    'Python OOP Basics',
+                  ]
+                : SUGGESTED_NEXT_TOPICS
+              ).map((topic) => (
                 <button
                   key={topic}
                   type="button"

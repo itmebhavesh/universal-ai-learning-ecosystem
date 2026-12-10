@@ -11,8 +11,8 @@ export const DOCUMENT_DB_NAME = 'uale_document_store_v1';
 const DOCUMENT_DB_VERSION = 1;
 const DOCUMENT_STORE_NAME = 'study_documents';
 
-function canAccessStoredDocument(
-  doc: StoredStudyDocument,
+export function canAccessStoredDocument(
+  doc: Pick<StoredStudyDocument, 'ownerUid'>,
   activeUid: string | null
 ): boolean {
   if (!activeUid) {
@@ -21,9 +21,9 @@ function canAccessStoredDocument(
   if (doc.ownerUid) {
     return doc.ownerUid === activeUid;
   }
-  // Unowned legacy records belong strictly to the account that migrated legacy storage
+  // Never expose unowned legacy records to a new account that did not claim legacy data
   const migratedOwner = getLegacyMigratedOwnerUid();
-  return !migratedOwner || migratedOwner === activeUid;
+  return Boolean(migratedOwner && migratedOwner === activeUid);
 }
 
 function isIndexedDbAvailable(): boolean {

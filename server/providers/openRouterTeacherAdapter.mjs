@@ -236,7 +236,7 @@ export async function generateOpenRouterTeacherReply(
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        'X-Title': 'Universal AI Learning Ecosystem',
+        'X-Title': 'Learnova AI',
       },
       body: JSON.stringify({
         model: configuredModel,

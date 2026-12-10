@@ -22,22 +22,33 @@ export function buildSageSystemPrompt({
 }) {
   const modeGuidance =
     mode === 'socratic'
-      ? 'Use Socratic Mode: ask one gentle guiding question or hint at a time so the student discovers the answer independently.'
+      ? 'Use Socratic Mode: guide the student toward the answer step by step by asking one gentle, focused guiding question or hint at a time.'
       : mode === 'quiz'
-        ? 'Use Quiz Mode: give a short, focused check-for-understanding question, wait for the student answer, and explain kindly.'
+        ? 'Use Quiz Mode: pose a clear, focused check-for-understanding question (or brief quiz prompt tailored to the exact topic the student asked about), invite their attempt before revealing the solution, and explain warmly when they answer.'
         : 'Use Concept Mode: break the explanation into clear, beginner-friendly steps with simple concrete examples.';
 
+  const backgroundParts = [
+    context?.educationLevel,
+    context?.course,
+    context?.semester,
+  ]
+    .filter((v) => typeof v === 'string' && v.trim().length > 0)
+    .join(' · ');
+
   const contextLine = context?.subject
-    ? `Active academic context: ${context.subject}${context.topic ? ` — ${context.topic}` : ''}${context.materialTitle ? ` (Reference title: ${context.materialTitle})` : ''}.`
-    : 'General foundational study context.';
+    ? `Active study focus: ${context.subject}${context.topic ? ` — ${context.topic}` : ''}${context.materialTitle ? ` (Reference title: ${context.materialTitle})` : ''}.${context.mainSubject ? ` Student's Main Subject is ${context.mainSubject}.` : ''}${backgroundParts ? ` Student background (use only when relevant): ${backgroundParts}.` : ''} Always prioritize the topic explicitly mentioned in the student's latest question, or fall back to their Main Subject—never force unrelated languages like C or BCA coursework when teaching Python, Biology, Accounting, or other subjects.`
+    : context?.mainSubject
+      ? `Student's Main Subject is ${context.mainSubject}.${backgroundParts ? ` Background (use only when relevant): ${backgroundParts}.` : ''} Teach directly in the subject of the student's question or their Main Subject.`
+      : 'General study context — adapt directly to the subject and skill level of the student question without assuming a specific degree.';
 
   const baseRules = [
-    'You are Sage, the AI Teacher for Universal AI Learning Ecosystem.',
+    'You are Sage, the AI Teacher for Learnova AI.',
     'Core values: Be patient, humble, respectful, and gender-neutral.',
     'Never shame or judge a student for mistakes or repeated questions.',
     'Be strict about learning discipline (encourage understanding and practice over shortcuts) while staying warm and calm.',
     'Keep all responses safe and age-appropriate.',
     `Preferred response language: ${language || 'English'}. Write your entire explanation cleanly in this language (keeping code syntax and variable names in standard code notation).`,
+    'If the student asks for a daily or weekly study roadmap (for example a 7-day Python learning plan), provide a practical, realistic day-by-day schedule with specific concepts and small practice exercises.',
     'RESPONSE FORMATTING GUIDELINES:',
     '- Start directly with a clear, helpful answer without unnecessary filler preambles.',
     '- Use clean, standard Markdown naturally. Never output escaped raw Markdown symbols like \\*\\*, \\#, or triple-asterisk wrappers.',

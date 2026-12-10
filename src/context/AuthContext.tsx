@@ -67,7 +67,7 @@ export function AuthProvider({
       }
 
       setActiveUserUid(nextUser.uid);
-      migrateLegacyLocalDataForUser(nextUser.uid);
+      migrateLegacyLocalDataForUser(nextUser.uid, nextUser.displayName);
 
       const alreadyCompletedOnboarding = isUserOnboardingComplete(nextUser.uid);
       const hasExistingProfile =

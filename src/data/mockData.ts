@@ -518,22 +518,22 @@ export const PUBLIC_LIBRARY_ITEMS: PublicLibraryItem[] = [
 ];
 
 export const STUDENT_PROFILE: StudentProfile = {
-  name: 'Aarav Sharma',
-  initials: 'AS',
+  name: 'Student',
+  initials: 'ST',
   avatarId: 'initials',
-  college: "St. Xavier's",
-  course: 'BCA',
-  branch: 'Computer Applications',
-  semester: 'Semester 1',
+  educationLevel: undefined,
+  college: '',
+  course: '',
+  branch: '',
+  semester: '',
+  mainSubject: '',
+  selectedSubjects: [],
   preferredLanguage: 'English',
-  learningGoals: [
-    'Master C pointers & memory addressing',
-    'Complete Semester 1 lab practicals',
-  ],
-  weekLabel: 'Wk 09',
-  streakDays: 7,
+  learningGoals: [],
+  weekLabel: 'Getting Started',
+  streakDays: 0,
   languagesLabel: 'English, हिंदी & ગુજરાતી',
-  overallMasteryPercent: 68,
+  overallMasteryPercent: 0,
 };
 
 export const SUGGESTED_TOPICS: Array<{ label: string; query: string }> = [
@@ -697,7 +697,7 @@ export const AI_TEACHER_CONTEXT_MATERIALS: TeacherContextMaterial[] = [
   {
     id: 'tcm-1',
     title: 'Lab_04_Pointer_Swap.c',
-    subject: 'C Programming (BCA-101)',
+    subject: 'C Programming',
     topic: 'Unit 3 · Pointers & Memory Addressing',
     kind: 'code',
     badgeLabel: 'Private',
@@ -708,7 +708,7 @@ export const AI_TEACHER_CONTEXT_MATERIALS: TeacherContextMaterial[] = [
   {
     id: 'tcm-2',
     title: 'Unit3_Pointers_Handout.pdf',
-    subject: 'C Programming (BCA-101)',
+    subject: 'C Programming',
     topic: 'Unit 3 · Address-of (&) & Dereference (*)',
     kind: 'pdf',
     badgeLabel: 'p. 14',
@@ -720,27 +720,35 @@ export const AI_TEACHER_CONTEXT_MATERIALS: TeacherContextMaterial[] = [
 
 export const STUDY_LOCKER_SUBJECTS: StudyLockerSubject[] = [
   {
+    id: 'subj-py',
+    name: 'Python Programming',
+    code: 'PY-101',
+    college: 'Personal Workspace',
+    course: 'Self-Paced',
+    semester: 'Semester 1',
+  },
+  {
     id: 'subj-c',
     name: 'C Programming',
-    code: 'BCA-101',
-    college: 'ABC College',
-    course: 'BCA',
+    code: 'CS-101',
+    college: 'Personal Workspace',
+    course: 'Self-Paced',
     semester: 'Semester 1',
   },
   {
     id: 'subj-math',
     name: 'Mathematics',
-    code: 'BCA-104',
-    college: 'ABC College',
-    course: 'BCA',
+    code: 'MATH-101',
+    college: 'Personal Workspace',
+    course: 'Self-Paced',
     semester: 'Semester 1',
   },
   {
     id: 'subj-cf',
     name: 'Computer Fundamentals',
-    code: 'BCA-102',
-    college: 'ABC College',
-    course: 'BCA',
+    code: 'CS-102',
+    college: 'Personal Workspace',
+    course: 'Self-Paced',
     semester: 'Semester 1',
   },
 ];
@@ -947,8 +955,8 @@ export const FEATURED_LEARNING_PATHS: FeaturedLearningPath[] = [
     difficulty: 'Beginner',
     duration: '16 hrs',
     description:
-      'Core syntax, arrays, pointers, and memory fundamentals for BCA Semester 1.',
-    progressPercent: 64,
+      'Core syntax, arrays, pointers, and memory fundamentals for computer science beginners.',
+    progressPercent: 0,
   },
   {
     id: 'path-web',
@@ -959,7 +967,7 @@ export const FEATURED_LEARNING_PATHS: FeaturedLearningPath[] = [
     duration: '20 hrs',
     description:
       'Semantic HTML, responsive CSS, and practical TypeScript fundamentals.',
-    progressPercent: 15,
+    progressPercent: 0,
   },
   {
     id: 'path-dsa',
@@ -992,7 +1000,7 @@ export const FEATURED_LEARNING_PATHS: FeaturedLearningPath[] = [
     duration: '14 hrs',
     description:
       'Sets, relations, matrices, and boolean logic for first-year computing.',
-    progressPercent: 54,
+    progressPercent: 0,
   },
 ];
 
@@ -1106,14 +1114,26 @@ export const DAILY_BRAIN_BOOSTER = {
 
 export const GAME_CHALLENGE_CATEGORIES: GameChallengeCategory[] = [
   {
+    id: 'python',
+    title: 'Python Challenges',
+    shortTitle: 'Python',
+    description:
+      'Variables, conditionals, loops, strings, collections, functions, recursion, OOP, and exceptions.',
+    shortDesc: 'Python basics to OOP.',
+    difficultyRange: 'Easy – Hard · 3 featured',
+    xpRange: '+60–110 XP',
+    countLabel: '+60–110 XP · 3 quests',
+    tone: 'secondary',
+  },
+  {
     id: 'programming',
-    title: 'Programming Challenges',
+    title: 'C & Core Programming',
     shortTitle: 'Programming',
-    description: 'Trace memory, fix syntax bugs, and master C & Python logic.',
-    shortDesc: 'C & Python logic drills.',
-    difficultyRange: 'Easy – Hard · 2 featured',
+    description: 'Trace memory, fix syntax bugs, and practice C pointer fundamentals.',
+    shortDesc: 'C & core logic drills.',
+    difficultyRange: 'Easy – Medium · 2 featured',
     xpRange: '+50–80 XP',
-    countLabel: '+40–100 XP · 12',
+    countLabel: '+50–80 XP · 2 quests',
     tone: 'primary',
   },
   {
@@ -1140,14 +1160,25 @@ export const GAME_CHALLENGE_CATEGORIES: GameChallengeCategory[] = [
   },
   {
     id: 'science',
-    title: 'Science Challenges',
+    title: 'Science & Biology Challenges',
     shortTitle: 'Science',
-    description: 'Applied physics, electronics, and experiment-based reasoning.',
-    shortDesc: 'Physics & electronics.',
-    difficultyRange: 'Easy – Medium · 1 featured',
-    xpRange: '+50 XP',
-    countLabel: '+30–75 XP · 8',
+    description: 'Cell biology, genetics, applied physics, and scientific reasoning.',
+    shortDesc: 'Biology & applied science.',
+    difficultyRange: 'Easy – Medium · 2 featured',
+    xpRange: '+50–65 XP',
+    countLabel: '+50–65 XP · 2 quests',
     tone: 'secondary',
+  },
+  {
+    id: 'business',
+    title: 'Accounting & Finance',
+    shortTitle: 'Accounting',
+    description: 'Double-entry rules, financial statements, and practical ratios.',
+    shortDesc: 'Ledgers, statements & ratios.',
+    difficultyRange: 'Easy – Medium · 1 featured',
+    xpRange: '+65 XP',
+    countLabel: '+65 XP · 1 quest',
+    tone: 'primary',
   },
   {
     id: 'logic',
@@ -1174,6 +1205,193 @@ export const GAME_CHALLENGE_CATEGORIES: GameChallengeCategory[] = [
 ];
 
 export const GAME_CHALLENGES: GameChallenge[] = [
+  {
+    id: 'ch-py-basics',
+    title: 'Python Foundations',
+    categoryId: 'python',
+    subjectLabel: 'Python Programming',
+    difficulty: 'Easy',
+    duration: '10 min',
+    xpReward: 60,
+    description:
+      'Practice variables, data types, operators, conditional branches, and loops in Python.',
+    shortDesc: 'Python · Types, operators, conditionals & loops.',
+    questions: [
+      {
+        id: 'py-b1',
+        prompt: 'What is the output of `type(7 / 2)` in Python 3?',
+        options: [
+          { id: 'a', label: "<class 'int'>" },
+          { id: 'b', label: "<class 'float'>" },
+          { id: 'c', label: "<class 'str'>" },
+          { id: 'd', label: "<class 'bool'>" },
+        ],
+        correctOptionId: 'b',
+        hint: 'Single-slash `/` always performs true division in Python 3.',
+        explanation:
+          'In Python 3, `7 / 2` evaluates to `3.5`, whose data type is `float`. Use `//` for floor division.',
+      },
+      {
+        id: 'py-b2',
+        prompt: 'What does `17 // 5 + 17 % 5` evaluate to in Python?',
+        options: [
+          { id: 'a', label: '5' },
+          { id: 'b', label: '7' },
+          { id: 'c', label: '6.4' },
+          { id: 'd', label: '2' },
+        ],
+        correctOptionId: 'a',
+        hint: '`//` gives the whole-number quotient and `%` gives the remainder.',
+        explanation:
+          '17 // 5 equals 3 and 17 % 5 equals 2, so 3 + 2 = 5.',
+      },
+      {
+        id: 'py-b3',
+        prompt: 'What will this `if / elif / else` snippet print?',
+        codeSnippet: `score = 78\nif score >= 90:\n    print("A")\nelif score >= 75:\n    print("B")\nelse:\n    print("C")`,
+        options: [
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B' },
+          { id: 'c', label: 'B and C' },
+          { id: 'd', label: 'C' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Python runs only the first matching branch in an if/elif/else chain.',
+        explanation:
+          '78 is not >= 90, so it checks `elif score >= 75`, prints "B", and skips the `else` block.',
+      },
+      {
+        id: 'py-b4',
+        prompt: 'How many numbers does `for n in range(2, 10, 3):` produce?',
+        options: [
+          { id: 'a', label: '2 numbers' },
+          { id: 'b', label: '3 numbers' },
+          { id: 'c', label: '4 numbers' },
+          { id: 'd', label: '8 numbers' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Start at 2 and step by 3 while remaining strictly less than 10.',
+        explanation:
+          '`range(2, 10, 3)` yields 2, 5, and 8 — that is 3 iterations (11 exceeds stop=10).',
+      },
+    ],
+  },
+  {
+    id: 'ch-py-collections',
+    title: 'Python Strings, Collections & Functions',
+    categoryId: 'python',
+    subjectLabel: 'Python Programming',
+    difficulty: 'Medium',
+    duration: '12 min',
+    xpReward: 85,
+    description:
+      'Master string slicing, lists, tuples, sets, dictionaries, and clean Python functions.',
+    shortDesc: 'Python · Strings, lists/dicts/sets & functions.',
+    questions: [
+      {
+        id: 'py-c1',
+        prompt: 'What does `"Learnova"[1:5]` evaluate to?',
+        options: [
+          { id: 'a', label: '"Lear"' },
+          { id: 'b', label: '"earn"' },
+          { id: 'c', label: '"earno"' },
+          { id: 'd', label: '"arno"' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Index 0 is "L"; slicing `s[start:stop]` includes `start` and excludes `stop`.',
+        explanation:
+          'Characters at indices 1, 2, 3, 4 are "e", "a", "r", "n", forming "earn".',
+      },
+      {
+        id: 'py-c2',
+        prompt: 'Which Python data structure is immutable (cannot have elements reassigned in place) once created?',
+        options: [
+          { id: 'a', label: 'list (`[1, 2, 3]`)' },
+          { id: 'b', label: 'tuple (`(1, 2, 3)`)' },
+          { id: 'c', label: 'set (`{1, 2, 3}`)' },
+          { id: 'd', label: 'dict (`{"a": 1}`)' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Lists, sets, and dictionaries allow updates; think of parentheses for fixed records.',
+        explanation:
+          'A `tuple` is immutable, whereas lists, sets, and dictionaries are mutable. Sets also enforce unique elements.',
+      },
+      {
+        id: 'py-c3',
+        prompt: 'What is printed by this Python function?',
+        codeSnippet: `def greet(name="Learner"):\n    return f"Hi, {name}"\n\nprint(greet())`,
+        options: [
+          { id: 'a', label: 'TypeError: missing argument' },
+          { id: 'b', label: 'Hi, Learner' },
+          { id: 'c', label: 'Hi, name' },
+          { id: 'd', label: 'None' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Look at the default parameter `name="Learner"`.',
+        explanation:
+          'When called with no arguments, `greet()` uses the default value `"Learner"` and returns `"Hi, Learner"`.',
+      },
+    ],
+  },
+  {
+    id: 'ch-py-advanced',
+    title: 'Python Recursion, OOP & Exceptions',
+    categoryId: 'python',
+    subjectLabel: 'Python Programming',
+    difficulty: 'Hard',
+    duration: '15 min',
+    xpReward: 110,
+    description:
+      'Tackle recursive call tracing, classes & objects, and safe try/except error handling.',
+    shortDesc: 'Python · Recursion, classes (OOP) & exceptions.',
+    questions: [
+      {
+        id: 'py-a1',
+        prompt: 'Why is a base case mandatory in a recursive Python function?',
+        codeSnippet: `def countdown(n):\n    if n <= 0:\n        return\n    print(n)\n    countdown(n - 1)`,
+        options: [
+          { id: 'a', label: 'To stop further recursive calls so it does not hit RecursionError' },
+          { id: 'b', label: 'To convert integers into floats automatically' },
+          { id: 'c', label: 'Because Python forbids `if` statements inside classes' },
+          { id: 'd', label: 'To double execution speed of `for` loops' },
+        ],
+        correctOptionId: 'a',
+        hint: 'Consider what happens if `countdown(n - 1)` never hits a stopping condition.',
+        explanation:
+          'Without a base case (`n <= 0`), the function calls itself indefinitely until Python raises `RecursionError`.',
+      },
+      {
+        id: 'py-a2',
+        prompt: 'In Python OOP, what does `self` inside `class Student:` represent?',
+        codeSnippet: `class Student:\n    def __init__(self, name):\n        self.name = name`,
+        options: [
+          { id: 'a', label: 'A global variable shared by unrelated modules' },
+          { id: 'b', label: 'The specific object instance being initialized or called' },
+          { id: 'c', label: 'A built-in exception class' },
+          { id: 'd', label: 'The total count of classes in the file' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Think of `s1 = Student("Asha")` — which object stores `s1.name`?',
+        explanation:
+          '`self` refers to the current class instance so attributes like `self.name` belong to that individual object.',
+      },
+      {
+        id: 'py-a3',
+        prompt: 'What does this `try / except / finally` block output?',
+        codeSnippet: `try:\n    res = 10 // 0\nexcept ZeroDivisionError:\n    print("Cannot divide by zero")\nfinally:\n    print("Done")`,
+        options: [
+          { id: 'a', label: 'Only "Cannot divide by zero"' },
+          { id: 'b', label: 'Only "Done"' },
+          { id: 'c', label: '"Cannot divide by zero" followed by "Done"' },
+          { id: 'd', label: 'Crashes with an unhandled exception' },
+        ],
+        correctOptionId: 'c',
+        hint: '`except` catches the matching error, and `finally` always runs afterward.',
+        explanation:
+          '`10 // 0` raises `ZeroDivisionError`, caught by `except` (printing the friendly message), and `finally` executes cleanup ("Done").',
+      },
+    ],
+  },
   {
     id: 'ch-debug',
     title: 'Debug the Code',
@@ -1501,6 +1719,110 @@ export const GAME_CHALLENGES: GameChallenge[] = [
       },
     ],
   },
+  {
+    id: 'ch-biology',
+    title: 'Cellular Biology Essentials',
+    categoryId: 'science',
+    subjectLabel: 'Biology',
+    difficulty: 'Easy',
+    duration: '10 min',
+    xpReward: 65,
+    description: 'Check your grasp of cell organelles, osmosis, enzymes, and DNA transcription.',
+    shortDesc: 'Biology · Cells, osmosis & DNA basics.',
+    questions: [
+      {
+        id: 'bio-q1',
+        prompt: 'Which organelle produces most of the cell’s usable ATP energy through aerobic respiration?',
+        options: [
+          { id: 'a', label: 'Golgi apparatus' },
+          { id: 'b', label: 'Mitochondrion' },
+          { id: 'c', label: 'Ribosome' },
+          { id: 'd', label: 'Lysosome' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Often called the powerhouse of eukaryotic cells.',
+        explanation: 'Mitochondria carry out oxidative phosphorylation to generate ATP.',
+      },
+      {
+        id: 'bio-q2',
+        prompt: 'During osmosis across a semipermeable membrane, water molecules move:',
+        options: [
+          { id: 'a', label: 'From higher solute concentration to lower solute concentration' },
+          { id: 'b', label: 'From lower solute concentration to higher solute concentration' },
+          { id: 'c', label: 'Only when ATP is hydrolyzed' },
+          { id: 'd', label: 'Only out of plant cells' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Water diffuses toward the side that has less free water (more dissolved solute).',
+        explanation: 'Water moves passively down its own water-potential gradient toward higher solute concentration.',
+      },
+      {
+        id: 'bio-q3',
+        prompt: 'In mRNA synthesized from DNA template `ATC`, which RNA base pairs with DNA `A`?',
+        options: [
+          { id: 'a', label: 'Thymine (T)' },
+          { id: 'b', label: 'Uracil (U)' },
+          { id: 'c', label: 'Cytosine (C)' },
+          { id: 'd', label: 'Guanine (G)' },
+        ],
+        correctOptionId: 'b',
+        hint: 'RNA uses Uracil in place of Thymine.',
+        explanation: 'During transcription, DNA adenine (A) pairs with RNA uracil (U).',
+      },
+    ],
+  },
+  {
+    id: 'ch-accounting',
+    title: 'Accounting Equation & Ledgers',
+    categoryId: 'business',
+    subjectLabel: 'Accounting',
+    difficulty: 'Medium',
+    duration: '10 min',
+    xpReward: 65,
+    description: 'Apply Assets = Liabilities + Equity, debits/credits, and liquidity ratios.',
+    shortDesc: 'Accounting · Equation, debits & ratios.',
+    questions: [
+      {
+        id: 'acc-q1',
+        prompt: 'In the fundamental accounting equation, Assets always equal:',
+        options: [
+          { id: 'a', label: 'Revenue - Expenses' },
+          { id: 'b', label: 'Liabilities + Owner’s Equity' },
+          { id: 'c', label: 'Cash + Inventory' },
+          { id: 'd', label: 'Liabilities - Equity' },
+        ],
+        correctOptionId: 'b',
+        hint: 'Every resource owned is funded either by creditors or owners.',
+        explanation: 'The balance sheet balances because Assets = Liabilities + Equity.',
+      },
+      {
+        id: 'acc-q2',
+        prompt: 'When a business buys supplies for $300 in cash, which entry keeps both sides balanced?',
+        options: [
+          { id: 'a', label: 'Debit Supplies $300, Credit Cash $300' },
+          { id: 'b', label: 'Debit Cash $300, Credit Equity $300' },
+          { id: 'c', label: 'Debit Liabilities $300, Credit Supplies $300' },
+          { id: 'd', label: 'Credit Supplies $300, Credit Cash $300' },
+        ],
+        correctOptionId: 'a',
+        hint: 'Both Supplies and Cash are asset accounts; one increases and one decreases.',
+        explanation: 'Assets increase with a debit (Supplies) and decrease with a credit (Cash).',
+      },
+      {
+        id: 'acc-q3',
+        prompt: 'Which financial ratio is calculated as `Current Assets ÷ Current Liabilities`?',
+        options: [
+          { id: 'a', label: 'Gross Profit Margin' },
+          { id: 'b', label: 'Current Ratio' },
+          { id: 'c', label: 'Debt-to-Equity Ratio' },
+          { id: 'd', label: 'Return on Assets' },
+        ],
+        correctOptionId: 'b',
+        hint: 'It measures short-term liquidity with "Current" in its name.',
+        explanation: 'Current Ratio compares short-term assets available against obligations due within a year.',
+      },
+    ],
+  },
 ];
 
 export const GAME_ACHIEVEMENT_DEFS: GameAchievementDef[] = [
@@ -1532,7 +1854,7 @@ export const GAME_ACHIEVEMENT_DEFS: GameAchievementDef[] = [
     id: 'ach-explorer',
     title: 'Knowledge Explorer',
     shortTitle: 'Knowledge Explorer',
-    description: 'Explore all 6 challenge categories.',
+    description: 'Explore all challenge categories.',
   },
 ];
 

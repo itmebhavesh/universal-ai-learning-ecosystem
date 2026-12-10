@@ -34,6 +34,10 @@ import {
   resetStudentProfile,
   saveStudentProfile,
 } from './utils/studentProfileStore';
+import {
+  formatCanonicalSubjectLabel,
+  subjectsMatch,
+} from './utils/subjectCatalog';
 import { scopedGetItem, scopedSetItem } from './utils/userStorage';
 
 const AI_TEACHER_STORAGE_KEY = 'uale_ai_teacher_v1';
@@ -89,8 +93,52 @@ function DashboardWorkspace({
     setStudentProfile(updated);
     setIsEditProfileOpen(false);
     setProfileNotice(
-      `Profile updated locally for ${updated.name} (${updated.course} · ${updated.semester}).`
+      updated.mainSubject?.trim()
+        ? `Profile updated for ${updated.name} · Main Subject: ${updated.mainSubject}.`
+        : `Profile updated locally for ${updated.name}.`
     );
+  };
+
+  const handleSelectMainSubject = (subjectName: string) => {
+    const formatted = formatCanonicalSubjectLabel(subjectName);
+    if (!formatted) return;
+    const currentSelected = (studentProfile.selectedSubjects ?? []).filter(
+      (s) => !subjectsMatch(s, formatted)
+    );
+    const updated: StudentProfile = {
+      ...studentProfile,
+      mainSubject: formatted,
+      selectedSubjects: [formatted, ...currentSelected],
+    };
+    saveStudentProfile(updated);
+    setStudentProfile(updated);
+    setProfileNotice(`Main Subject set to "${formatted}".`);
+  };
+
+  const handleActivateRecommendedSubject = (
+    subjectName: string,
+    targetSection?: NavSectionId
+  ) => {
+    const formatted = formatCanonicalSubjectLabel(subjectName);
+    if (!formatted) return;
+    const existing = studentProfile.selectedSubjects ?? [];
+    const alreadyEnrolled =
+      subjectsMatch(studentProfile.mainSubject, formatted) ||
+      existing.some((s) => subjectsMatch(s, formatted));
+    if (!alreadyEnrolled) {
+      const updated: StudentProfile = {
+        ...studentProfile,
+        selectedSubjects: [...existing, formatted],
+      };
+      saveStudentProfile(updated);
+      setStudentProfile(updated);
+      setProfileNotice(
+        `Added "${formatted}" to your selected subjects (your Main Subject remains ${studentProfile.mainSubject || 'unchanged'}).`
+      );
+    }
+    if (targetSection) {
+      handleSelectSection(targetSection);
+    }
   };
 
   const handleResetProfile = () => {
@@ -115,23 +163,56 @@ function DashboardWorkspace({
             profile={studentProfile}
             onEditProfile={() => setIsEditProfileOpen(true)}
             onOpenAccountSettings={() => setIsAccountSettingsOpen(true)}
+            onSelectMainSubject={handleSelectMainSubject}
+            onActivateSubject={(subj) =>
+              handleActivateRecommendedSubject(subj, 'learn')
+            }
           />
         );
       case 'ai-teacher':
-        return <AiTeacher profile={studentProfile} getAuthToken={getIdToken} />;
+        return (
+          <AiTeacher
+            profile={studentProfile}
+            getAuthToken={getIdToken}
+          />
+        );
       case 'study-locker':
-        return <StudyLocker />;
+        return (
+          <StudyLocker
+            profile={studentProfile}
+            onEditProfile={() => setIsEditProfileOpen(true)}
+          />
+        );
       case 'learn':
         return (
           <LearnSection
             onNavigate={handleSelectSection}
             profile={studentProfile}
+            onSelectMainSubject={handleSelectMainSubject}
+            onActivateSubject={(subj) =>
+              handleActivateRecommendedSubject(subj)
+            }
           />
         );
       case 'game-learning':
-        return <GameLearning profile={studentProfile} />;
+        return (
+          <GameLearning
+            profile={studentProfile}
+            onSelectMainSubject={handleSelectMainSubject}
+          />
+        );
       case 'progress':
-        return <ProgressSection onNavigate={handleSelectSection} />;
+        return (
+          <ProgressSection
+            onNavigate={handleSelectSection}
+            profile={studentProfile}
+            onSelectMainSubject={handleSelectMainSubject}
+            onActivateSubject={(subj) =>
+              handleActivateRecommendedSubject(subj, 'learn')
+            }
+            onEditProfile={() => setIsEditProfileOpen(true)}
+          />
+        );
       case 'community':
         return <CommunitySection />;
     }

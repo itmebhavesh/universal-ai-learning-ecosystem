@@ -2,7 +2,7 @@ import { LogOut, Menu, Pencil, Settings, UserCheck } from 'lucide-react';
 import { NAV_ITEMS } from '../../data/mockData';
 import type { NavSectionId, StudentProfile } from '../../types/learning';
 import {
-  formatCourseBranch,
+  formatAcademicSummary,
   getShortSemesterLabel,
 } from '../../utils/studentProfileStore';
 import { LearnovaBrandMark } from '../brand/LearnovaBrandMark';
@@ -61,7 +61,7 @@ export function TopBar({
 
         <div className="topbar-right">
           <span className="mobile-sem-pill">
-            {getShortSemesterLabel(profile.semester)}
+            {getShortSemesterLabel(profile.semester, profile.mainSubject)}
           </span>
           <button
             type="button"
@@ -105,9 +105,7 @@ export function TopBar({
               title="Edit student profile"
             >
               <UserCheck size={15} />
-              <span>
-                {formatCourseBranch(profile)} · {profile.semester}
-              </span>
+              <span>{formatAcademicSummary(profile)}</span>
               <Pencil size={13} aria-hidden="true" />
             </button>
             <button

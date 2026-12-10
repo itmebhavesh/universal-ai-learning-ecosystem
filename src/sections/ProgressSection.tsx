@@ -14,65 +14,38 @@ import {
   Minus,
   ThumbsUp,
   Trash2,
-  TrendingUp,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import {
+  ChooseMainSubjectCard,
+  RelatedSubjectsSection,
+} from '../components/dashboard/SubjectPersonalization';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import {
   GAME_CHALLENGES,
-  INITIAL_STUDY_LOCKER_RESOURCES,
   LEARN_DISCOVERY_RESOURCES,
+  STUDY_LOCKER_SUBJECTS,
 } from '../data/mockData';
 import type {
   LearningActivityEvent,
   NavSectionId,
   ProgressPeriod,
   ProgressSubjectName,
+  StudentProfile,
 } from '../types/learning';
 import {
   clearLearningActivity,
   loadLearningActivity,
   mapChallengeToProgressSubject,
 } from '../utils/learningActivity';
+import { formatAcademicSummary } from '../utils/studentProfileStore';
+import {
+  getProfileActiveSubjects,
+  mapSubjectToLearnCategory,
+  normalizeSubjectKey,
+  subjectsMatch,
+} from '../utils/subjectCatalog';
 import { scopedGetItem } from '../utils/userStorage';
-
-const PROGRESS_SUBJECTS: Array<{
-  name: ProgressSubjectName;
-  lockerSubjectIds: string[];
-  learnCategoryIds: string[];
-  tone: 'primary' | 'secondary' | 'tertiary';
-}> = [
-  {
-    name: 'C Programming',
-    lockerSubjectIds: ['subj-c'],
-    learnCategoryIds: ['programming'],
-    tone: 'primary',
-  },
-  {
-    name: 'Mathematics',
-    lockerSubjectIds: ['subj-math'],
-    learnCategoryIds: ['mathematics'],
-    tone: 'secondary',
-  },
-  {
-    name: 'Computer Fundamentals',
-    lockerSubjectIds: ['subj-cf'],
-    learnCategoryIds: ['computer-science'],
-    tone: 'tertiary',
-  },
-  {
-    name: 'Data Structures',
-    lockerSubjectIds: [],
-    learnCategoryIds: ['computer-science'],
-    tone: 'primary',
-  },
-  {
-    name: 'Science',
-    lockerSubjectIds: [],
-    learnCategoryIds: ['science'],
-    tone: 'secondary',
-  },
-];
 
 const WEEK_DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
@@ -100,7 +73,7 @@ function readGameSnapshot(): GameSnapshot {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<GameSnapshot>;
       return {
-        totalXp: typeof parsed.totalXp === 'number' ? parsed.totalXp : 1250,
+        totalXp: typeof parsed.totalXp === 'number' ? parsed.totalXp : 0,
         weeklyXpEarned:
           typeof parsed.weeklyXpEarned === 'number' ? parsed.weeklyXpEarned : 0,
         completedChallengeIds: Array.isArray(parsed.completedChallengeIds)
@@ -118,7 +91,7 @@ function readGameSnapshot(): GameSnapshot {
     // Fallback safely
   }
   return {
-    totalXp: 1250,
+    totalXp: 0,
     weeklyXpEarned: 0,
     completedChallengeIds: [],
     totalSubmitted: 0,
@@ -150,13 +123,9 @@ function readLockerSnapshot(): LockerSnapshot {
   } catch {
     // Fallback safely
   }
-  const counts: Record<string, number> = {};
-  for (const res of INITIAL_STUDY_LOCKER_RESOURCES) {
-    counts[res.subjectId] = (counts[res.subjectId] ?? 0) + 1;
-  }
   return {
-    resourceCount: INITIAL_STUDY_LOCKER_RESOURCES.length,
-    subjectCounts: counts,
+    resourceCount: 0,
+    subjectCounts: {},
   };
 }
 
@@ -269,9 +238,19 @@ function formatRelativeTime(isoTimestamp: string): string {
 
 interface ProgressSectionProps {
   onNavigate?: (section: NavSectionId) => void;
+  profile: StudentProfile;
+  onSelectMainSubject: (subjectName: string) => void;
+  onActivateSubject: (subjectName: string) => void;
+  onEditProfile?: () => void;
 }
 
-export function ProgressSection({ onNavigate }: ProgressSectionProps) {
+export function ProgressSection({
+  onNavigate,
+  profile,
+  onSelectMainSubject,
+  onActivateSubject,
+  onEditProfile,
+}: ProgressSectionProps) {
   const [period, setPeriod] = useState<ProgressPeriod>('week');
   const [activityEvents, setActivityEvents] = useState<LearningActivityEvent[]>(
     () => loadLearningActivity()
@@ -360,24 +339,48 @@ export function ProgressSection({ onNavigate }: ProgressSectionProps) {
     [activityEvents]
   );
 
-  // Subject-wise calculations from real events + saved resources
+  // Subject-wise calculations strictly from student's Main Subject, explicitly selected subjects, or genuinely started activity
   const subjectStats = useMemo(() => {
-    return PROGRESS_SUBJECTS.map((subj) => {
-      const events = periodEvents.filter((e) => e.subject === subj.name);
+    const startedSubjectNames = Array.from(
+      new Set(activityEvents.map((e) => e.subject).filter(Boolean))
+    );
+    const activeSubjects = getProfileActiveSubjects(profile, startedSubjectNames);
+
+    const tones: Array<'primary' | 'secondary' | 'tertiary'> = [
+      'primary',
+      'secondary',
+      'tertiary',
+    ];
+
+    return activeSubjects.map((entry, idx) => {
+      const subjName = entry.name;
+      const events = periodEvents.filter((e) =>
+        subjectsMatch(subjName, e.subject)
+      );
       const completions = events.filter((e) => e.type === 'challenge_completed');
       const quizzes = events.filter((e) => e.type === 'quiz_submitted');
       const correctQuizzes = quizzes.filter((e) => e.isCorrect === true).length;
 
-      const availableChallenges = GAME_CHALLENGES.filter(
-        (c) => mapChallengeToProgressSubject(c.id) === subj.name
+      const availableChallenges = GAME_CHALLENGES.filter((c) =>
+        subjectsMatch(subjName, mapChallengeToProgressSubject(c.id))
       ).length;
 
-      const lockerCount = subj.lockerSubjectIds.reduce(
-        (sum, id) => sum + (lockerSnapshot.subjectCounts[id] ?? 0),
+      const lockerCount = Object.entries(lockerSnapshot.subjectCounts).reduce(
+        (sum, [subjId, count]) => {
+          const matchedSubj = STUDY_LOCKER_SUBJECTS.find((s) => s.id === subjId);
+          const candidateLabel = matchedSubj?.name ?? subjId;
+          return subjectsMatch(subjName, candidateLabel) ? sum + count : sum;
+        },
         0
       );
-      const learnCount = LEARN_DISCOVERY_RESOURCES.filter((r) =>
-        subj.learnCategoryIds.includes(r.categoryId)
+
+      const learnCatId = mapSubjectToLearnCategory(subjName);
+      const learnCount = LEARN_DISCOVERY_RESOURCES.filter(
+        (r) =>
+          r.categoryId === learnCatId &&
+          (subjName.toLowerCase().includes('c') ||
+            r.title.toLowerCase().includes(subjName.toLowerCase()) ||
+            r.description.toLowerCase().includes(subjName.toLowerCase()))
       ).length;
       const availableResources = lockerCount + learnCount;
 
@@ -401,7 +404,9 @@ export function ProgressSection({ onNavigate }: ProgressSectionProps) {
         : 'None yet';
 
       return {
-        ...subj,
+        name: subjName,
+        role: entry.role,
+        tone: tones[idx % tones.length],
         activityCount: events.length,
         quizCount: quizzes.length,
         correctCount: correctQuizzes,
@@ -411,7 +416,7 @@ export function ProgressSection({ onNavigate }: ProgressSectionProps) {
         lastActivity,
       };
     });
-  }, [periodEvents, lockerSnapshot]);
+  }, [periodEvents, lockerSnapshot, activityEvents, profile]);
 
   // Strengths & Improvement Areas (require >= 3 submitted answers in a subject)
   const { strengths, improvements } = useMemo(() => {
@@ -451,16 +456,19 @@ export function ProgressSection({ onNavigate }: ProgressSectionProps) {
   };
 
   const renderSubjectIcon = (name: ProgressSubjectName) => {
-    switch (name) {
-      case 'C Programming':
+    const key = normalizeSubjectKey(name);
+    switch (key) {
+      case 'python':
+      case 'c-programming':
+      case 'java':
+      case 'web-development':
         return <Code2 size={19} />;
-      case 'Mathematics':
+      case 'mathematics':
         return <Calculator size={19} />;
-      case 'Computer Fundamentals':
+      case 'computer-fundamentals':
+      case 'data-structures':
         return <Cpu size={19} />;
-      case 'Data Structures':
-        return <TrendingUp size={19} />;
-      case 'Science':
+      default:
         return <BookOpen size={19} />;
     }
   };
@@ -471,11 +479,14 @@ export function ProgressSection({ onNavigate }: ProgressSectionProps) {
       <header className="pd-header">
         <div className="pd-header-copy">
           <span className="pd-eyebrow">
-            Measured from recorded challenges, quizzes &amp; saved locker data
+            {formatAcademicSummary(profile)}
+            {profile.mainSubject?.trim()
+              ? ` · Main Subject: ${profile.mainSubject}`
+              : ''}
           </span>
           <h1 className="pd-title">Your Learning Progress</h1>
           <p className="pd-subtitle">
-            Every small step takes you closer to your goals.
+            Measured strictly from your profile subjects and recorded learning activity.
           </p>
         </div>
 
@@ -546,7 +557,7 @@ export function ProgressSection({ onNavigate }: ProgressSectionProps) {
             </span>
           </div>
           <p className="pd-stat-value secondary">
-            {accuracyPercent !== null ? `${accuracyPercent}%` : '—'}
+            {accuracyPercent !== null ? `${accuracyPercent}%` : 'No data'}
           </p>
           <p className="pd-stat-note">
             {displayedSubmitted > 0
@@ -706,8 +717,9 @@ export function ProgressSection({ onNavigate }: ProgressSectionProps) {
               <div className="pd-streak-box">
                 <span className="hd-muted-sm">Best Streak</span>
                 <strong className="pd-streak-num">
-                  {streakStats.bestStreak}{' '}
-                  {streakStats.bestStreak === 1 ? 'day' : 'days'}
+                  {streakStats.bestStreak > 0
+                    ? `${streakStats.bestStreak} ${streakStats.bestStreak === 1 ? 'day' : 'days'}`
+                    : 'No record'}
                 </strong>
               </div>
             </div>
@@ -739,69 +751,102 @@ export function ProgressSection({ onNavigate }: ProgressSectionProps) {
         </div>
       </section>
 
-      {/* 4. Subject-wise Progress (5 Subjects) */}
+      {/* 4. Profile-Aware Subject Progress (Strictly Main Subject & Explicitly Started Subjects) */}
       <section aria-labelledby="subjects-heading" className="hd-section">
-        <div>
-          <h2 id="subjects-heading" className="hd-section-title">
-            Subject-wise Progress
-          </h2>
-          <p className="hd-muted-md">
-            Shows completion only when reliable challenge or quiz activity is recorded; saved files alone are counted separately as available resources.
-          </p>
+        <div className="hd-section-head">
+          <div>
+            <h2 id="subjects-heading" className="hd-section-title">
+              Your Subject Progress
+            </h2>
+            <p className="hd-muted-md">
+              Displays only your Main Subject, explicitly selected subjects, and subjects with real recorded activity. Recommended subjects stay separate until you start them.
+            </p>
+          </div>
+          {onEditProfile && (
+            <button
+              type="button"
+              className="hd-text-link"
+              onClick={onEditProfile}
+            >
+              Manage Main Subject
+            </button>
+          )}
         </div>
 
-        <div className="pd-subjects-grid">
-          {subjectStats.map((subj) => (
-            <article key={subj.name} className="pd-subject-card">
-              <div className="pd-subject-head">
-                <div className="pd-subject-left">
-                  <span
-                    className={`hd-icon-box tone-${subj.tone}`}
-                    aria-hidden="true"
-                  >
-                    {renderSubjectIcon(subj.name)}
+        {subjectStats.length === 0 ? (
+          <ChooseMainSubjectCard
+            profile={profile}
+            onSelectMainSubject={onSelectMainSubject}
+            description="You have not chosen a main subject or completed any subject quizzes yet. Pick your main subject below to start tracking real progress."
+          />
+        ) : (
+          <div className="pd-subjects-grid">
+            {subjectStats.map((subj) => (
+              <article key={subj.name} className="pd-subject-card">
+                <div className="pd-subject-head">
+                  <div className="pd-subject-left">
+                    <span
+                      className={`hd-icon-box tone-${subj.tone}`}
+                      aria-hidden="true"
+                    >
+                      {renderSubjectIcon(subj.name)}
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <h3 className="hd-card-title">{subj.name}</h3>
+                      <span className="hd-muted-sm">
+                        {subj.role === 'main'
+                          ? 'Main Subject'
+                          : subj.role === 'selected'
+                            ? 'Selected Subject'
+                            : 'Started Practice'}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="pd-subject-pct">
+                    {subj.progressPercent !== null
+                      ? `${subj.progressPercent}%`
+                      : '0%'}
                   </span>
-                  <h3 className="hd-card-title">{subj.name}</h3>
                 </div>
-                <span className="pd-subject-pct">
-                  {subj.progressPercent !== null
-                    ? `${subj.progressPercent}%`
-                    : '—'}
-                </span>
-              </div>
 
-              {subj.progressPercent !== null ? (
-                <div
-                  className="hd-progress-track"
-                  role="progressbar"
-                  aria-valuenow={subj.progressPercent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`${subj.name} progress`}
-                >
+                {subj.progressPercent !== null ? (
                   <div
-                    className="hd-progress-fill secondary"
-                    style={{ width: `${subj.progressPercent}%` }}
-                  />
-                </div>
-              ) : (
-                <div className="pd-not-enough-pill">
-                  Not enough activity yet
-                </div>
-              )}
+                    className="hd-progress-track"
+                    role="progressbar"
+                    aria-valuenow={subj.progressPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${subj.name} progress`}
+                  >
+                    <div
+                      className="hd-progress-fill secondary"
+                      style={{ width: `${subj.progressPercent}%` }}
+                    />
+                  </div>
+                ) : (
+                  <div className="pd-not-enough-pill">
+                    No activity recorded yet
+                  </div>
+                )}
 
-              <div className="pd-subject-meta">
-                <span>
-                  {subj.activityCount} activit
-                  {subj.activityCount === 1 ? 'y' : 'ies'} · Last:{' '}
-                  {subj.lastActivity}
-                </span>
-                <span>{subj.availableResources} resources</span>
-              </div>
-            </article>
-          ))}
-        </div>
+                <div className="pd-subject-meta">
+                  <span>
+                    {subj.activityCount} activit
+                    {subj.activityCount === 1 ? 'y' : 'ies'} · Last:{' '}
+                    {subj.lastActivity}
+                  </span>
+                  <span>{subj.availableResources} resources</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
+
+      <RelatedSubjectsSection
+        profile={profile}
+        onStartSubject={onActivateSubject}
+      />
 
       {/* 5. Learning Performance + Strengths & Improvement Areas */}
       <section

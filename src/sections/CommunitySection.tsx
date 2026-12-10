@@ -14,16 +14,16 @@ export function CommunitySection() {
   return (
     <div className="stack-md">
       <div className="notice-box">
-        <strong>Community Preview:</strong> Peer groups, shared notes, and the public library are currently shown using demonstration data. No external social backend is connected yet.
+        <strong>Community Preview (Sample Data Only):</strong> Study groups, shared notes, and open library cards below are illustrative examples only. Your private Study Locker files stay strictly on your account and are never published here automatically.
       </div>
 
       <div className="grid-2">
         {/* Study Groups */}
         <Card
-          title="Study Groups"
-          subtitle="Supportive peer circles organized by course and topic"
+          title="Sample Study Groups"
+          subtitle="Illustrative peer circles (read-only preview)"
           status="demo"
-          statusLabel="Demonstration Data"
+          statusLabel="Sample Preview"
         >
           <div className="stack-sm">
             {STUDY_GROUPS.map((group) => (
@@ -36,13 +36,11 @@ export function CommunitySection() {
                       {group.focus}
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-                      {group.membersCount} learners • {group.schedule}
+                      Sample schedule • {group.schedule}
                     </div>
                   </div>
                 </div>
-                <span className="pill">
-                  {group.isJoinedDemo ? 'Joined (Demo)' : 'Preview'}
-                </span>
+                <span className="pill">Sample Preview</span>
               </div>
             ))}
           </div>
@@ -50,9 +48,10 @@ export function CommunitySection() {
 
         {/* Shared Resources */}
         <Card
-          title="Shared Resources"
-          subtitle="Items marked Shared or Public from sample Study Locker"
+          title="Sample Shared Examples"
+          subtitle="Illustrative shared examples (separate from your private locker)"
           status="demo"
+          statusLabel="Sample Preview"
         >
           <div className="stack-sm">
             {sharedLockerResources.map((item) => (
@@ -66,7 +65,7 @@ export function CommunitySection() {
                     </div>
                   </div>
                 </div>
-                <span className="pill">{item.space}</span>
+                <span className="pill">Sample</span>
               </div>
             ))}
           </div>
@@ -75,10 +74,10 @@ export function CommunitySection() {
 
       {/* Public Learning Library */}
       <Card
-        title="Public Learning Library"
-        subtitle="Open-licensed guides, templates, and cheat sheets contributed for everyone"
+        title="Open Library Preview"
+        subtitle="Sample open-licensed cheat sheets and templates"
         status="demo"
-        statusLabel="Demonstration Data"
+        statusLabel="Sample Preview"
       >
         <div className="grid-3">
           {PUBLIC_LIBRARY_ITEMS.map((entry) => (
@@ -88,14 +87,14 @@ export function CommunitySection() {
                 <div>
                   <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{entry.title}</div>
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                    By {entry.author}
+                    Sample open template
                   </div>
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.3rem' }}>
                 <span className="pill">{entry.license}</span>
                 <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                  {entry.savesCount} saves
+                  Sample only
                 </span>
               </div>
             </div>
