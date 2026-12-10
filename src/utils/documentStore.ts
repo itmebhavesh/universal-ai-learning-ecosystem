@@ -1,5 +1,6 @@
 import type {
   StoredStudyDocument,
+  StoredStudyFile,
   StudyDocumentSummary,
 } from '../types/learning';
 import {
@@ -8,11 +9,12 @@ import {
 } from './userStorage';
 
 export const DOCUMENT_DB_NAME = 'uale_document_store_v1';
-const DOCUMENT_DB_VERSION = 1;
-const DOCUMENT_STORE_NAME = 'study_documents';
+export const DOCUMENT_DB_VERSION = 2;
+export const DOCUMENT_STORE_NAME = 'study_documents';
+export const FILE_STORE_NAME = 'study_files';
 
 export function canAccessStoredDocument(
-  doc: Pick<StoredStudyDocument, 'ownerUid'>,
+  doc: Pick<StoredStudyDocument, 'ownerUid'> | Pick<StoredStudyFile, 'ownerUid'>,
   activeUid: string | null
 ): boolean {
   if (!activeUid) {
@@ -44,6 +46,9 @@ function openDocumentDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(DOCUMENT_STORE_NAME)) {
           db.createObjectStore(DOCUMENT_STORE_NAME, { keyPath: 'resourceId' });
         }
+        if (!db.objectStoreNames.contains(FILE_STORE_NAME)) {
+          db.createObjectStore(FILE_STORE_NAME, { keyPath: 'resourceId' });
+        }
       };
 
       request.onsuccess = () => {
@@ -68,16 +73,20 @@ function openDocumentDb(): Promise<IDBDatabase | null> {
 }
 
 function runTransaction<T>(
+  storeName: string,
   mode: IDBTransactionMode,
   executor: (store: IDBObjectStore) => IDBRequest<T>
 ): Promise<{ ok: boolean; value?: T }> {
   return openDocumentDb().then((db) => {
-    if (!db) return { ok: false };
+    if (!db || !db.objectStoreNames.contains(storeName)) {
+      db?.close();
+      return { ok: false };
+    }
 
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction(DOCUMENT_STORE_NAME, mode);
-        const store = tx.objectStore(DOCUMENT_STORE_NAME);
+        const tx = db.transaction(storeName, mode);
+        const store = tx.objectStore(storeName);
         const req = executor(store);
         let settledValue: T | undefined;
 
@@ -119,18 +128,21 @@ export async function saveStudyDocument(
     ...doc,
     ...(activeUid ? { ownerUid: doc.ownerUid || activeUid } : {}),
   };
-  const result = await runTransaction('readwrite', (store) => store.put(scopedDoc));
+  const result = await runTransaction(DOCUMENT_STORE_NAME, 'readwrite', (store) =>
+    store.put(scopedDoc)
+  );
   return result.ok;
 }
 
 /**
- * Reads an extracted document record by Study Locker resource ID.
+ * Reads an extracted document record by Study Locker resource ID (UID-verified).
  */
 export async function getStudyDocument(
   resourceId: string
 ): Promise<StoredStudyDocument | null> {
   if (!resourceId) return null;
   const result = await runTransaction<StoredStudyDocument | undefined>(
+    DOCUMENT_STORE_NAME,
     'readonly',
     (store) => store.get(resourceId)
   );
@@ -156,13 +168,93 @@ export async function updateStudyDocument(
 }
 
 /**
- * Deletes the stored document pages for a Study Locker resource ID.
+ * Deletes the stored document pages for a Study Locker resource ID after verifying UID ownership.
+ * Returns true if deleted or absent; false if DB failed or owned by another user.
  */
 export async function deleteStudyDocument(resourceId: string): Promise<boolean> {
   if (!resourceId) return false;
-  const existing = await getStudyDocument(resourceId);
-  if (!existing) return false;
-  const result = await runTransaction('readwrite', (store) =>
+  const lookup = await runTransaction<StoredStudyDocument | undefined>(
+    DOCUMENT_STORE_NAME,
+    'readonly',
+    (store) => store.get(resourceId)
+  );
+  if (!lookup.ok) return false;
+  if (!lookup.value) return true;
+  if (!canAccessStoredDocument(lookup.value, getActiveUserUid())) {
+    return false;
+  }
+  const result = await runTransaction(DOCUMENT_STORE_NAME, 'readwrite', (store) =>
+    store.delete(resourceId)
+  );
+  return result.ok;
+}
+
+/**
+ * Saves original uploaded binary file + MIME metadata in IndexedDB scoped to the active UID.
+ */
+export async function saveStudyFile(fileRecord: StoredStudyFile): Promise<boolean> {
+  if (!fileRecord.resourceId) return false;
+  const activeUid = getActiveUserUid();
+  const scopedFile: StoredStudyFile = {
+    ...fileRecord,
+    ...(activeUid ? { ownerUid: fileRecord.ownerUid || activeUid } : {}),
+  };
+  const result = await runTransaction(FILE_STORE_NAME, 'readwrite', (store) =>
+    store.put(scopedFile)
+  );
+  return result.ok;
+}
+
+/**
+ * Retrieves an original uploaded file from IndexedDB strictly verifying UID ownership.
+ */
+export async function getStudyFile(
+  resourceId: string
+): Promise<StoredStudyFile | null> {
+  if (!resourceId) return null;
+  const result = await runTransaction<StoredStudyFile | undefined>(
+    FILE_STORE_NAME,
+    'readonly',
+    (store) => store.get(resourceId)
+  );
+  if (!result.ok || !result.value) return null;
+  if (!canAccessStoredDocument(result.value, getActiveUserUid())) {
+    return null;
+  }
+  return result.value;
+}
+
+/**
+ * Converts StoredStudyFile blob/buffer payload into a safe typed Blob without altering bytes.
+ */
+export function toDownloadableBlob(fileRecord: StoredStudyFile): Blob | null {
+  const mime = fileRecord.mimeType || 'application/octet-stream';
+  if (typeof Blob !== 'undefined' && fileRecord.blob instanceof Blob) {
+    if (fileRecord.blob.type === mime) return fileRecord.blob;
+    return new Blob([fileRecord.blob], { type: mime });
+  }
+  if (fileRecord.blob instanceof ArrayBuffer || ArrayBuffer.isView(fileRecord.blob)) {
+    return new Blob([fileRecord.blob as BlobPart], { type: mime });
+  }
+  return null;
+}
+
+/**
+ * Deletes the stored original file binary from IndexedDB strictly verifying UID ownership.
+ */
+export async function deleteStudyFile(resourceId: string): Promise<boolean> {
+  if (!resourceId) return false;
+  const lookup = await runTransaction<StoredStudyFile | undefined>(
+    FILE_STORE_NAME,
+    'readonly',
+    (store) => store.get(resourceId)
+  );
+  if (!lookup.ok) return false;
+  if (!lookup.value) return true;
+  if (!canAccessStoredDocument(lookup.value, getActiveUserUid())) {
+    return false;
+  }
+  const result = await runTransaction(FILE_STORE_NAME, 'readwrite', (store) =>
     store.delete(resourceId)
   );
   return result.ok;
@@ -176,6 +268,7 @@ export async function listStudyDocumentSummaries(): Promise<
   StudyDocumentSummary[]
 > {
   const result = await runTransaction<StoredStudyDocument[]>(
+    DOCUMENT_STORE_NAME,
     'readonly',
     (store) => store.getAll()
   );

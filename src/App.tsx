@@ -1,24 +1,68 @@
 import { CheckCircle2, Loader2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { LearnovaBrandMark } from './components/brand/LearnovaBrandMark';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
-import { AccountSettingsModal } from './components/profile/AccountSettingsModal';
-import { EditProfileModal } from './components/profile/EditProfileModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import type { AuthServiceAdapter } from './lib/firebase';
-import { AuthPages } from './pages/AuthPages';
-import { LandingPage } from './pages/LandingPage';
-import { OnboardingPage } from './pages/OnboardingPage';
-import { AiTeacher } from './sections/AiTeacher';
-import { CommunitySection } from './sections/CommunitySection';
-import { GameLearning } from './sections/GameLearning';
-import { HomeDashboard } from './sections/HomeDashboard';
-import { LearnSection } from './sections/LearnSection';
-import { ProgressSection } from './sections/ProgressSection';
-import { StudyLocker } from './sections/StudyLocker';
 import type { NavSectionId, StudentProfile, TeachingLanguage } from './types/learning';
+
+const AccountSettingsModal = lazy(() =>
+  import('./components/profile/AccountSettingsModal').then((m) => ({
+    default: m.AccountSettingsModal,
+  }))
+);
+const EditProfileModal = lazy(() =>
+  import('./components/profile/EditProfileModal').then((m) => ({
+    default: m.EditProfileModal,
+  }))
+);
+const AuthPages = lazy(() =>
+  import('./pages/AuthPages').then((m) => ({ default: m.AuthPages }))
+);
+const LandingPage = lazy(() =>
+  import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))
+);
+const OnboardingPage = lazy(() =>
+  import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
+);
+const AiTeacher = lazy(() =>
+  import('./sections/AiTeacher').then((m) => ({ default: m.AiTeacher }))
+);
+const CommunitySection = lazy(() =>
+  import('./sections/CommunitySection').then((m) => ({
+    default: m.CommunitySection,
+  }))
+);
+const GameLearning = lazy(() =>
+  import('./sections/GameLearning').then((m) => ({ default: m.GameLearning }))
+);
+const HomeDashboard = lazy(() =>
+  import('./sections/HomeDashboard').then((m) => ({
+    default: m.HomeDashboard,
+  }))
+);
+const LearnSection = lazy(() =>
+  import('./sections/LearnSection').then((m) => ({ default: m.LearnSection }))
+);
+const ProgressSection = lazy(() =>
+  import('./sections/ProgressSection').then((m) => ({
+    default: m.ProgressSection,
+  }))
+);
+const StudyLocker = lazy(() =>
+  import('./sections/StudyLocker').then((m) => ({ default: m.StudyLocker }))
+);
+
+function RouteLoadingFallback({ label = 'Loading workspace...' }: { label?: string }) {
+  return (
+    <div className="ln-session-loader" role="status" aria-live="polite" style={{ minHeight: '280px' }}>
+      <Loader2 size={22} className="ait-spin ln-loader-spin" aria-hidden="true" />
+      <p>{label}</p>
+    </div>
+  );
+}
 import {
   getCurrentPathname,
   isProtectedRoute,
@@ -262,7 +306,9 @@ function DashboardWorkspace({
                   </button>
                 </div>
               )}
-              {renderSection()}
+              <Suspense fallback={<RouteLoadingFallback />}>
+                {renderSection()}
+              </Suspense>
             </main>
             <MobileBottomNav
               activeSection={sectionFromPath}
@@ -272,21 +318,29 @@ function DashboardWorkspace({
         </div>
       </div>
 
-      <EditProfileModal
-        isOpen={isEditProfileOpen}
-        profile={studentProfile}
-        onSave={handleSaveProfile}
-        onReset={handleResetProfile}
-        onClose={() => setIsEditProfileOpen(false)}
-      />
+      {isEditProfileOpen && (
+        <Suspense fallback={null}>
+          <EditProfileModal
+            isOpen={isEditProfileOpen}
+            profile={studentProfile}
+            onSave={handleSaveProfile}
+            onReset={handleResetProfile}
+            onClose={() => setIsEditProfileOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <AccountSettingsModal
-        isOpen={isAccountSettingsOpen}
-        profile={studentProfile}
-        onEditProfile={() => setIsEditProfileOpen(true)}
-        onLogout={handleLogout}
-        onClose={() => setIsAccountSettingsOpen(false)}
-      />
+      {isAccountSettingsOpen && (
+        <Suspense fallback={null}>
+          <AccountSettingsModal
+            isOpen={isAccountSettingsOpen}
+            profile={studentProfile}
+            onEditProfile={() => setIsEditProfileOpen(true)}
+            onLogout={handleLogout}
+            onClose={() => setIsAccountSettingsOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -344,36 +398,41 @@ function LearnovaRouter() {
   }
 
   if (status === 'unauthenticated' || !user) {
-    if (pathname === '/login') {
-      return <AuthPages mode="login" onNavigate={(p) => navigateTo(p)} />;
-    }
-    if (pathname === '/signup') {
-      return <AuthPages mode="signup" onNavigate={(p) => navigateTo(p)} />;
-    }
-    if (pathname === '/forgot-password') {
-      return <AuthPages mode="forgot-password" onNavigate={(p) => navigateTo(p)} />;
-    }
-    return <LandingPage onNavigate={(p) => navigateTo(p)} />;
+    return (
+      <Suspense fallback={<RouteLoadingFallback label="Loading Learnova AI..." />}>
+        {pathname === '/login' ? (
+          <AuthPages mode="login" onNavigate={(p) => navigateTo(p)} />
+        ) : pathname === '/signup' ? (
+          <AuthPages mode="signup" onNavigate={(p) => navigateTo(p)} />
+        ) : pathname === '/forgot-password' ? (
+          <AuthPages mode="forgot-password" onNavigate={(p) => navigateTo(p)} />
+        ) : (
+          <LandingPage onNavigate={(p) => navigateTo(p)} />
+        )}
+      </Suspense>
+    );
   }
 
   if (needsOnboarding) {
     const baseProfile = loadStudentProfile(user.uid);
     return (
-      <OnboardingPage
-        initialName={user.displayName}
-        email={user.email}
-        existingProfile={baseProfile}
-        onComplete={(updatedProfile) => {
-          saveStudentProfile(updatedProfile);
-          syncTeacherPreferredLanguage(updatedProfile.preferredLanguage);
-          completeOnboarding();
-          const target =
-            intendedDestination && intendedDestination !== '/onboarding'
-              ? intendedDestination
-              : '/dashboard';
-          navigateTo(target, { replace: true });
-        }}
-      />
+      <Suspense fallback={<RouteLoadingFallback label="Loading onboarding..." />}>
+        <OnboardingPage
+          initialName={user.displayName}
+          email={user.email}
+          existingProfile={baseProfile}
+          onComplete={(updatedProfile) => {
+            saveStudentProfile(updatedProfile, user.uid);
+            syncTeacherPreferredLanguage(updatedProfile.preferredLanguage);
+            completeOnboarding();
+            const target =
+              intendedDestination && intendedDestination !== '/onboarding'
+                ? intendedDestination
+                : '/dashboard';
+            navigateTo(target, { replace: true });
+          }}
+        />
+      </Suspense>
     );
   }
 

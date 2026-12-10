@@ -250,6 +250,16 @@ export interface StoredStudyDocument {
   pages: DocumentPageText[];
 }
 
+export interface StoredStudyFile {
+  resourceId: string;
+  ownerUid?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  blob: Blob | ArrayBuffer;
+}
+
 export interface StudyLockerSubject {
   id: string;
   name: string;
@@ -276,6 +286,8 @@ export interface StudyLockerResource {
   sizeLabel: string;
   sizeBytes: number;
   updatedAt: string;
+  uploadedAt?: string;
+  mimeType?: string;
   space: LockerSpace;
   noteContent?: string;
   isLocalUpload?: boolean;

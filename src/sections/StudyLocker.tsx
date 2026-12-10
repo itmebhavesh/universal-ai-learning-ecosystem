@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FileCode2,
@@ -25,6 +27,7 @@ import {
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '../components/ui/StatusBadge';
@@ -39,8 +42,12 @@ import type {
 } from '../types/learning';
 import {
   deleteStudyDocument,
+  deleteStudyFile,
   getStudyDocument,
+  getStudyFile,
   saveStudyDocument,
+  saveStudyFile,
+  toDownloadableBlob,
 } from '../utils/documentStore';
 import {
   extractPdfTextByPage,
@@ -58,6 +65,7 @@ import {
 } from '../utils/userStorage';
 
 const LOCKER_STORAGE_KEY = 'uale_study_locker_v1';
+const MAX_GENERAL_FILE_BYTES = 10 * 1024 * 1024; // 10 MB cap for non-PDF local storage
 
 interface PersistedLockerState {
   folders: StudyLockerFolder[];
@@ -68,6 +76,50 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatUploadTimestamp(uploadedAt?: string, fallback?: string): string {
+  if (uploadedAt) {
+    const ms = Date.parse(uploadedAt);
+    if (!Number.isNaN(ms)) {
+      return new Date(ms).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+    }
+  }
+  return fallback || 'Unknown';
+}
+
+function inferMimeType(fileName: string, kind: LockerResourceKind): string {
+  const lower = fileName.toLowerCase();
+  if (kind === 'pdf' || lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.md')) return 'text/markdown;charset=utf-8';
+  if (kind === 'txt' || kind === 'note' || kind === 'code') {
+    return 'text/plain;charset=utf-8';
+  }
+  if (lower.endsWith('.pptx')) {
+    return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  }
+  if (lower.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
+  return 'application/octet-stream';
+}
+
+function triggerBrowserDownload(blob: Blob, fileName: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileName;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => {
+    URL.revokeObjectURL(objectUrl);
+  }, 1000);
 }
 
 function inferKindAndType(fileName: string): {
@@ -167,6 +219,20 @@ export function StudyLocker({
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<StoredStudyDocument | null>(null);
   const [isLoadingDocPreview, setIsLoadingDocPreview] = useState(false);
+
+  // Full in-app file viewer modal & safe delete confirmation state
+  const [previewModalItem, setPreviewModalItem] =
+    useState<StudyLockerResource | null>(null);
+  const [previewObjectUrl, setPreviewObjectUrl] = useState<string | null>(null);
+  const [previewTextContent, setPreviewTextContent] = useState<string | null>(null);
+  const [previewExtractedDoc, setPreviewExtractedDoc] =
+    useState<StoredStudyDocument | null>(null);
+  const [previewModalError, setPreviewModalError] = useState<string | null>(null);
+  const [previewTab, setPreviewTab] = useState<'viewer' | 'extracted'>('viewer');
+  const [isLoadingPreviewModal, setIsLoadingPreviewModal] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+
   const [extractionProgress, setExtractionProgress] = useState<{
     fileName: string;
     currentPage: number;
@@ -179,6 +245,29 @@ export function StudyLocker({
   const [recentActivity, setRecentActivity] = useState<string[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewObjectUrl) {
+        URL.revokeObjectURL(previewObjectUrl);
+      }
+    };
+  }, [previewObjectUrl]);
+
+  useEffect(() => {
+    if (!previewModalItem) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewModalItem(null);
+        setPreviewObjectUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [previewModalItem]);
 
   useEffect(() => {
     try {
@@ -360,6 +449,7 @@ export function StudyLocker({
 
     const finalTitle = cleanTitle.endsWith('.txt') ? cleanTitle : `${cleanTitle}.txt`;
     const byteLength = new Blob([cleanBody || cleanTitle]).size;
+    const createdIso = new Date().toISOString();
 
     const newResource: StudyLockerResource = {
       id: `note-${Date.now()}`,
@@ -370,7 +460,9 @@ export function StudyLocker({
       kind: 'note',
       sizeLabel: formatFileSize(byteLength),
       sizeBytes: byteLength,
-      updatedAt: 'Just now',
+      updatedAt: formatUploadTimestamp(createdIso),
+      uploadedAt: createdIso,
+      mimeType: 'text/plain;charset=utf-8',
       space: 'Private',
       noteContent: cleanBody || '(Empty private note)',
     };
@@ -431,6 +523,17 @@ export function StudyLocker({
         continue;
       }
 
+      if (!isPdf && file.size > MAX_GENERAL_FILE_BYTES) {
+        setExtractionFeedback({
+          tone: 'error',
+          message: `${file.name}: File exceeds the 10 MB local browser storage limit (${formatFileSize(file.size)}).`,
+        });
+        continue;
+      }
+
+      const uploadedIso = new Date().toISOString();
+      const safeMimeType = file.type || inferMimeType(file.name, kind);
+
       const baseResource: StudyLockerResource = {
         id: resourceId,
         subjectId: targetSubjectId,
@@ -440,7 +543,9 @@ export function StudyLocker({
         kind,
         sizeLabel: formatFileSize(file.size),
         sizeBytes: file.size,
-        updatedAt: 'Just now (Local)',
+        updatedAt: formatUploadTimestamp(uploadedIso),
+        uploadedAt: uploadedIso,
+        mimeType: safeMimeType,
         space: 'Private',
         isLocalUpload: true,
         ...(isPdf ? { extractionStatus: 'extracting' as const } : {}),
@@ -451,7 +556,32 @@ export function StudyLocker({
       setSelectedSubjectId(targetSubjectId);
       setSelectedFolderId(targetFolderId);
 
+      // Persist original raw binary File/Blob in IndexedDB scoped to active UID
+      const rawFileSaved = await saveStudyFile({
+        resourceId,
+        ownerUid: uploadUid ?? undefined,
+        fileName: file.name,
+        mimeType: safeMimeType,
+        sizeBytes: file.size,
+        uploadedAt: uploadedIso,
+        blob: file,
+      });
+      if (getActiveUserUid() !== uploadUid) return;
+
+      if (!rawFileSaved) {
+        setExtractionFeedback({
+          tone: 'warning',
+          message: `${file.name}: Added metadata, but browser IndexedDB could not store original file bytes for download or preview.`,
+        });
+      }
+
       if (!isPdf) {
+        if (rawFileSaved) {
+          setExtractionFeedback({
+            tone: 'success',
+            message: `${file.name}: Saved privately in browser IndexedDB (${formatFileSize(file.size)}). Ready for preview and download.`,
+          });
+        }
         setRecentActivity((prev) => [
           `Added ${file.name} (${formatFileSize(file.size)}) · Just now`,
           ...prev.slice(0, 2),
@@ -597,6 +727,143 @@ export function StudyLocker({
     }
   };
 
+  const handleClosePreviewModal = () => {
+    setPreviewModalItem(null);
+    setPreviewTextContent(null);
+    setPreviewExtractedDoc(null);
+    setPreviewModalError(null);
+    setPreviewObjectUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  };
+
+  const handleOpenFilePreview = async (item: StudyLockerResource) => {
+    const requestUid = getActiveUserUid();
+    handleClosePreviewModal();
+    setPreviewModalItem(item);
+    setPreviewTab('viewer');
+
+    if (item.noteContent !== undefined) {
+      setPreviewTextContent(item.noteContent);
+      return;
+    }
+
+    setIsLoadingPreviewModal(true);
+    try {
+      const [fileRecord, docRecord] = await Promise.all([
+        getStudyFile(item.id),
+        item.kind === 'pdf' ? getStudyDocument(item.id) : Promise.resolve(null),
+      ]);
+      if (getActiveUserUid() !== requestUid) return;
+
+      setPreviewExtractedDoc(docRecord);
+
+      if (item.kind === 'pdf') {
+        if (!fileRecord) {
+          setPreviewModalError(
+            'Original PDF binary is unavailable in this browser (storage may have been cleared, or it was saved before raw file storage). Extracted text is still shown if available.'
+          );
+          if (docRecord) setPreviewTab('extracted');
+          return;
+        }
+        const blob = toDownloadableBlob(fileRecord);
+        if (!blob || blob.size === 0) {
+          setPreviewModalError(
+            'The stored PDF file appears empty or unreadable.'
+          );
+          if (docRecord) setPreviewTab('extracted');
+          return;
+        }
+        const headerText = await blob.slice(0, 5).text();
+        if (getActiveUserUid() !== requestUid) return;
+        if (!headerText.startsWith('%PDF-')) {
+          setPreviewModalError(
+            `"${item.title}" does not start with a valid %PDF- signature and appears corrupted. You can still inspect any extracted pages or delete it.`
+          );
+          if (docRecord) setPreviewTab('extracted');
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        setPreviewObjectUrl(url);
+        return;
+      }
+
+      if (item.kind === 'txt' || item.kind === 'code') {
+        if (!fileRecord) {
+          setPreviewModalError(
+            'Original text file is unavailable in this browser’s IndexedDB. Please re-upload the file to preview or download it.'
+          );
+          return;
+        }
+        const blob = toDownloadableBlob(fileRecord);
+        if (!blob) {
+          setPreviewModalError('Stored file content is unreadable.');
+          return;
+        }
+        const text = await blob.text();
+        if (getActiveUserUid() !== requestUid) return;
+        setPreviewTextContent(text);
+        return;
+      }
+
+      setPreviewModalError(
+        `In-app preview is unavailable for ${item.fileType} files in this lightweight workspace. Click Download to open the original file on your device.`
+      );
+    } catch {
+      if (getActiveUserUid() !== requestUid) return;
+      setPreviewModalError(
+        'Could not open file from local browser storage. Browser storage may be restricted.'
+      );
+    } finally {
+      if (getActiveUserUid() === requestUid) {
+        setIsLoadingPreviewModal(false);
+      }
+    }
+  };
+
+  const handleDownloadResource = async (item: StudyLockerResource) => {
+    const requestUid = getActiveUserUid();
+
+    if (item.noteContent !== undefined) {
+      const noteBlob = new Blob([item.noteContent], {
+        type: item.mimeType || 'text/plain;charset=utf-8',
+      });
+      triggerBrowserDownload(noteBlob, item.title);
+      setRecentActivity((prev) => [
+        `Downloaded ${item.title} · Just now`,
+        ...prev.slice(0, 2),
+      ]);
+      return;
+    }
+
+    const fileRecord = await getStudyFile(item.id);
+    if (getActiveUserUid() !== requestUid) return;
+
+    if (!fileRecord) {
+      setExtractionFeedback({
+        tone: 'error',
+        message: `Cannot download "${item.title}": original file bytes are unavailable in this browser's IndexedDB (missing, cleared, or uploaded without binary storage).`,
+      });
+      return;
+    }
+
+    const blob = toDownloadableBlob(fileRecord);
+    if (!blob) {
+      setExtractionFeedback({
+        tone: 'error',
+        message: `Cannot download "${item.title}": stored file data is corrupted.`,
+      });
+      return;
+    }
+
+    triggerBrowserDownload(blob, fileRecord.fileName || item.title);
+    setRecentActivity((prev) => [
+      `Downloaded ${fileRecord.fileName || item.title} · Just now`,
+      ...prev.slice(0, 2),
+    ]);
+  };
+
   const handleToggleDocPreview = async (item: StudyLockerResource) => {
     if (expandedNoteId === item.id) {
       setExpandedNoteId(null);
@@ -618,17 +885,47 @@ export function StudyLocker({
     }
   };
 
-  const handleRemoveResource = (id: string, title: string) => {
-    setResources((prev) => prev.filter((item) => item.id !== id));
-    if (expandedNoteId === id) {
-      setExpandedNoteId(null);
-      setPreviewDoc(null);
+  const handleConfirmDeleteResource = async (item: StudyLockerResource) => {
+    const requestUid = getActiveUserUid();
+    setIsDeletingId(item.id);
+    try {
+      const [fileDeleted, docDeleted] = await Promise.all([
+        deleteStudyFile(item.id),
+        deleteStudyDocument(item.id),
+      ]);
+      if (getActiveUserUid() !== requestUid) return;
+
+      if (!fileDeleted || !docDeleted) {
+        setExtractionFeedback({
+          tone: 'error',
+          message: `Could not delete "${item.title}" from browser storage (storage unavailable or unauthorized).`,
+        });
+        setConfirmDeleteId(null);
+        return;
+      }
+
+      setResources((prev) => prev.filter((res) => res.id !== item.id));
+      if (expandedNoteId === item.id) {
+        setExpandedNoteId(null);
+        setPreviewDoc(null);
+      }
+      if (previewModalItem?.id === item.id) {
+        handleClosePreviewModal();
+      }
+      setConfirmDeleteId(null);
+      setExtractionFeedback({
+        tone: 'success',
+        message: `Deleted "${item.title}" from your local Study Locker.`,
+      });
+      setRecentActivity((prev) => [
+        `Deleted ${item.title} · Just now`,
+        ...prev.slice(0, 2),
+      ]);
+    } finally {
+      if (getActiveUserUid() === requestUid) {
+        setIsDeletingId(null);
+      }
     }
-    void deleteStudyDocument(id);
-    setRecentActivity((prev) => [
-      `Removed ${title} from local locker · Just now`,
-      ...prev.slice(0, 2),
-    ]);
   };
 
   const renderResourceIcon = (kind: LockerResourceKind) => {
@@ -1275,9 +1572,13 @@ export function StudyLocker({
                   const folderName =
                     folders.find((f) => f.id === item.folderId)?.name ?? 'Folder';
                   const isNoteExpanded = expandedNoteId === item.id;
-                  const canPreview =
+                  const canManageLocal =
+                    Boolean(item.isLocalUpload) || item.noteContent !== undefined;
+                  const canInlineTextPreview =
                     item.noteContent !== undefined ||
                     (item.kind === 'pdf' && item.extractionStatus === 'ready');
+                  const isConfirmingThisDelete = confirmDeleteId === item.id;
+                  const isDeletingThis = isDeletingId === item.id;
 
                   return (
                     <article
@@ -1295,7 +1596,7 @@ export function StudyLocker({
                           <h3 className="sl-resource-name">{item.title}</h3>
                           <p className="sl-resource-meta">
                             {item.fileType} · {item.sizeLabel} · {folderName} ·{' '}
-                            {item.updatedAt}
+                            {formatUploadTimestamp(item.uploadedAt, item.updatedAt)}
                           </p>
                           {item.extractionStatus && (
                             <div className="sl-extraction-row">
@@ -1344,7 +1645,35 @@ export function StudyLocker({
                           <span>{item.space}</span>
                         </span>
 
-                        {canPreview && (
+                        {canManageLocal && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary-outline sl-action-btn"
+                            onClick={() => {
+                              void handleOpenFilePreview(item);
+                            }}
+                            title={`Open ${item.title}`}
+                          >
+                            <ExternalLink size={14} aria-hidden="true" />
+                            <span>Preview</span>
+                          </button>
+                        )}
+
+                        {canManageLocal && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary-outline sl-action-btn"
+                            onClick={() => {
+                              void handleDownloadResource(item);
+                            }}
+                            title={`Download original ${item.title}`}
+                          >
+                            <Download size={14} aria-hidden="true" />
+                            <span>Download</span>
+                          </button>
+                        )}
+
+                        {canInlineTextPreview && (
                           <button
                             type="button"
                             className="icon-ghost-btn"
@@ -1353,35 +1682,69 @@ export function StudyLocker({
                             }}
                             aria-label={
                               isNoteExpanded
-                                ? 'Hide local preview'
+                                ? 'Hide quick text preview'
                                 : item.kind === 'pdf'
-                                  ? 'View extracted PDF pages'
+                                  ? 'Toggle extracted PDF text summary'
                                   : 'Read private note'
                             }
                             title={
                               isNoteExpanded
-                                ? 'Hide preview'
-                                : item.kind === 'pdf'
-                                  ? 'Preview extracted pages (IndexedDB)'
-                                  : 'View local note'
+                                ? 'Hide inline summary'
+                                : 'Toggle inline text summary'
                             }
                           >
                             {isNoteExpanded ? <EyeOff size={16} /> : <Eye size={16} />}
                           </button>
                         )}
 
-                        {(item.isLocalUpload || item.noteContent !== undefined) && (
+                        {canManageLocal && (
                           <button
                             type="button"
                             className="icon-ghost-btn"
-                            onClick={() => handleRemoveResource(item.id, item.title)}
-                            aria-label={`Remove ${item.title}`}
-                            title="Remove from local locker"
+                            onClick={() =>
+                              setConfirmDeleteId(
+                                isConfirmingThisDelete ? null : item.id
+                              )
+                            }
+                            aria-label={`Delete ${item.title}`}
+                            title="Delete from local locker"
                           >
                             <Trash2 size={15} />
                           </button>
                         )}
                       </div>
+
+                      {isConfirmingThisDelete && (
+                        <div
+                          className="sl-delete-confirm"
+                          role="alertdialog"
+                          aria-label={`Confirm deletion of ${item.title}`}
+                        >
+                          <span>
+                            Delete <strong>{item.title}</strong> permanently from your local browser Study Locker?
+                          </span>
+                          <div className="sl-delete-confirm-actions">
+                            <button
+                              type="button"
+                              className="btn btn-secondary-outline"
+                              onClick={() => setConfirmDeleteId(null)}
+                              disabled={isDeletingThis}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="btn pm-danger-btn"
+                              onClick={() => {
+                                void handleConfirmDeleteResource(item);
+                              }}
+                              disabled={isDeletingThis}
+                            >
+                              {isDeletingThis ? 'Deleting...' : 'Confirm Delete'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {isNoteExpanded && item.noteContent !== undefined && (
                         <div className="sl-note-preview">{item.noteContent}</div>
@@ -1508,6 +1871,124 @@ export function StudyLocker({
           </section>
         </aside>
       </div>
+
+      {/* In-App File Preview Modal */}
+      {previewModalItem && (
+        <div
+          className="ait-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleClosePreviewModal();
+          }}
+        >
+          <section
+            className="sl-preview-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sl-preview-modal-title"
+          >
+            <header className="sl-preview-modal-head">
+              <div style={{ minWidth: 0 }}>
+                <h2 id="sl-preview-modal-title" className="sl-preview-modal-title">
+                  {previewModalItem.title}
+                </h2>
+                <p className="sl-preview-modal-meta">
+                  {previewModalItem.fileType}
+                  {previewModalItem.mimeType ? ` (${previewModalItem.mimeType})` : ''} ·{' '}
+                  {previewModalItem.sizeLabel} · Uploaded{' '}
+                  {formatUploadTimestamp(
+                    previewModalItem.uploadedAt,
+                    previewModalItem.updatedAt
+                  )}{' '}
+                  · {previewModalItem.space} (Local IndexedDB)
+                </p>
+              </div>
+              <div className="sl-preview-modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    void handleDownloadResource(previewModalItem);
+                  }}
+                >
+                  <Download size={15} aria-hidden="true" />
+                  <span>Download Original</span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-ghost-btn"
+                  onClick={handleClosePreviewModal}
+                  aria-label="Close file preview"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </header>
+
+            {previewModalItem.kind === 'pdf' && previewExtractedDoc && (
+              <div className="sl-preview-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={previewTab === 'viewer'}
+                  className={`le-filter-tab ${previewTab === 'viewer' ? 'active' : ''}`}
+                  onClick={() => setPreviewTab('viewer')}
+                >
+                  PDF Document Viewer
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={previewTab === 'extracted'}
+                  className={`le-filter-tab ${previewTab === 'extracted' ? 'active' : ''}`}
+                  onClick={() => setPreviewTab('extracted')}
+                >
+                  Extracted Text ({previewExtractedDoc.extractedPageCount} pages)
+                </button>
+              </div>
+            )}
+
+            <div className="sl-preview-modal-body">
+              {isLoadingPreviewModal ? (
+                <div className="sl-preview-state">
+                  <Loader2 size={20} className="ait-spin" aria-hidden="true" />
+                  <span>Loading private file from IndexedDB...</span>
+                </div>
+              ) : previewTab === 'extracted' && previewExtractedDoc ? (
+                <div className="sl-pdf-pages-list">
+                  {previewExtractedDoc.pages.map((pg) => (
+                    <div key={pg.pageNumber} className="sl-pdf-page-block">
+                      <strong>Page {pg.pageNumber}</strong>
+                      <p>
+                        {pg.text || '(No selectable text on this page)'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : previewModalError ? (
+                <div className="sl-status-banner warning" role="alert">
+                  <div className="sl-status-banner-main">
+                    <FileWarning size={17} aria-hidden="true" />
+                    <span>{previewModalError}</span>
+                  </div>
+                </div>
+              ) : previewObjectUrl && previewModalItem.kind === 'pdf' ? (
+                <iframe
+                  src={previewObjectUrl}
+                  title={`PDF preview of ${previewModalItem.title}`}
+                  className="sl-pdf-iframe"
+                />
+              ) : previewTextContent !== null ? (
+                <pre className="sl-text-viewer">{previewTextContent}</pre>
+              ) : (
+                <div className="sl-preview-state">
+                  <span>No preview content available. Use Download Original above.</span>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
