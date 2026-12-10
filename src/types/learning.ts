@@ -451,6 +451,7 @@ export interface AiTeacherApiResponse {
 export interface AiTeacherProviderStatus {
   provider: string;
   isDemo: boolean;
+  configured?: boolean;
   ready: boolean;
   model: string;
 }

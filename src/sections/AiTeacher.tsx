@@ -50,6 +50,16 @@ import { loadStudyLockerDocumentCatalog } from '../utils/studyContextCatalog';
 const AI_TEACHER_STORAGE_KEY = 'uale_ai_teacher_v1';
 const MAX_CLIENT_PROMPT_PREVIEW = 1000;
 
+function getProviderDisplayName(provider: string): string {
+  if (provider === 'gemini') return 'Gemini';
+  if (provider === 'openrouter') return 'OpenRouter';
+  return provider || 'AI Provider';
+}
+
+function isLiveRemoteProvider(provider: string, isDemo: boolean): boolean {
+  return !isDemo && (provider === 'gemini' || provider === 'openrouter');
+}
+
 const STARTER_PROMPTS = [
   'Explain the difference between &x and *ptr in C.',
   'Walk me through Lab_04_Pointer_Swap.c step by step.',
@@ -611,6 +621,14 @@ export function AiTeacher({ profile }: AiTeacherProps) {
 
   const canSend = draftMessage.trim().length > 0 && !isLoading;
   const isNearOrOverLimit = draftMessage.trim().length > 850;
+  const isLiveAiProvider = isLiveRemoteProvider(
+    providerStatus.provider,
+    providerStatus.isDemo
+  );
+  const providerLabel = getProviderDisplayName(providerStatus.provider);
+  const isProviderConfigured = Boolean(
+    providerStatus.configured ?? providerStatus.ready
+  );
 
   return (
     <div className="ait-root">
@@ -701,16 +719,16 @@ export function AiTeacher({ profile }: AiTeacherProps) {
               <span className="ait-mode-lang-badge">
                 {activeMode.label} · {selectedLanguage}
               </span>
-              {providerStatus.provider === 'gemini' && !providerStatus.isDemo ? (
-                providerStatus.ready ? (
+              {isLiveAiProvider ? (
+                isProviderConfigured ? (
                   <StatusBadge
                     status="interactive"
-                    label={`Gemini Active · ${providerStatus.model}`}
+                    label={`${providerLabel} Active · ${providerStatus.model}`}
                   />
                 ) : (
                   <StatusBadge
                     status="placeholder"
-                    label="Gemini Key Missing (.env.local)"
+                    label={`${providerLabel} Key Missing (.env.local)`}
                   />
                 )
               ) : (
@@ -742,15 +760,14 @@ export function AiTeacher({ profile }: AiTeacherProps) {
                 <p className="ait-empty-desc">
                   Ask a question below in <strong>{selectedLanguage}</strong> using{' '}
                   <strong>{activeMode.label}</strong>.{' '}
-                  {providerStatus.provider === 'gemini' &&
-                  !providerStatus.isDemo ? (
-                    providerStatus.ready ? (
+                  {isLiveAiProvider ? (
+                    isProviderConfigured ? (
                       <>
-                        Replies are powered by <strong>Gemini ({providerStatus.model})</strong> via server-side <code>/api/ai-teacher</code>. Study Locker files stay private on your device.
+                        Replies are powered by <strong>{providerLabel} ({providerStatus.model})</strong> via server-side <code>/api/ai-teacher</code>. Study Locker files stay private on your device.
                       </>
                     ) : (
                       <>
-                        Gemini mode is selected on the server, but a server-side API key is not configured in <code>.env.local</code> yet.
+                        {providerLabel} mode is selected on the server, but a server-side API key is not configured in <code>.env.local</code> yet.
                       </>
                     )
                   ) : (
@@ -806,9 +823,11 @@ export function AiTeacher({ profile }: AiTeacherProps) {
                             Local Demo Response
                           </span>
                         ) : (
-                          msg.provider === 'gemini' && (
+                          (msg.provider === 'gemini' ||
+                            msg.provider === 'openrouter') && (
                             <span className="ait-gemini-reply-pill">
-                              Gemini · {msg.model ?? 'gemini'}
+                              {getProviderDisplayName(msg.provider)} ·{' '}
+                              {msg.model ?? msg.provider}
                             </span>
                           )
                         )}
@@ -849,10 +868,8 @@ export function AiTeacher({ profile }: AiTeacherProps) {
               <div className="ait-loading-row" role="status">
                 <Loader2 size={16} className="ait-spin" aria-hidden="true" />
                 <span>
-                  {providerStatus.provider === 'gemini' &&
-                  !providerStatus.isDemo &&
-                  providerStatus.ready
-                    ? `Sage is thinking in ${activeMode.label.toLowerCase()} via Gemini...`
+                  {isLiveAiProvider && isProviderConfigured
+                    ? `Sage is thinking in ${activeMode.label.toLowerCase()} via ${providerLabel}...`
                     : `Sage is preparing a ${activeMode.label.toLowerCase()} demo response...`}
                 </span>
               </div>
@@ -1042,19 +1059,19 @@ export function AiTeacher({ profile }: AiTeacherProps) {
             </form>
 
             <div className="ait-composer-note">
-              {providerStatus.provider === 'gemini' && !providerStatus.isDemo ? (
-                providerStatus.ready ? (
+              {isLiveAiProvider ? (
+                isProviderConfigured ? (
                   <>
-                    <StatusBadge status="interactive" label="Gemini Active" />
+                    <StatusBadge status="interactive" label={`${providerLabel} Active`} />
                     <span>
                       Connected via server-side <code>/api/ai-teacher</code> ({providerStatus.model}). API keys stay on the server; Study Locker files stay private unless explicitly consented. Voice input is coming soon.
                     </span>
                   </>
                 ) : (
                   <>
-                    <StatusBadge status="placeholder" label="Gemini Setup Needed" />
+                    <StatusBadge status="placeholder" label={`${providerLabel} Setup Needed`} />
                     <span>
-                      Gemini mode is selected on the server without an API key in <code>.env.local</code>. Add a server-side key or switch back to demo mode.
+                      {providerLabel} mode is selected on the server without an API key in <code>.env.local</code>. Add a server-side key or switch back to demo mode.
                     </span>
                   </>
                 )
@@ -1275,11 +1292,8 @@ export function AiTeacher({ profile }: AiTeacherProps) {
       <DocumentConsentModal
         isOpen={isConsentModalOpen}
         selectedDocuments={selectedDocs}
-        isGeminiActive={
-          providerStatus.provider === 'gemini' &&
-          !providerStatus.isDemo &&
-          providerStatus.ready
-        }
+        isLiveProviderActive={isLiveAiProvider && isProviderConfigured}
+        providerLabel={providerLabel}
         onAccept={handleAcceptConsent}
         onDecline={handleDeclineConsent}
       />

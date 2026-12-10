@@ -4,7 +4,8 @@ import type { AiTeacherDocumentCandidate } from '../../types/learning';
 interface DocumentConsentModalProps {
   isOpen: boolean;
   selectedDocuments: AiTeacherDocumentCandidate[];
-  isGeminiActive: boolean;
+  isLiveProviderActive: boolean;
+  providerLabel: string;
   onAccept: () => void;
   onDecline: () => void;
 }
@@ -12,7 +13,8 @@ interface DocumentConsentModalProps {
 export function DocumentConsentModal({
   isOpen,
   selectedDocuments,
-  isGeminiActive,
+  isLiveProviderActive,
+  providerLabel,
   onAccept,
   onDecline,
 }: DocumentConsentModalProps) {
@@ -78,9 +80,9 @@ export function DocumentConsentModal({
             <div>
               <strong>Important Privacy Notice:</strong>
               <p>
-                {isGeminiActive
-                  ? "When Gemini integration uses document context, selected document excerpts will be sent to Google's Gemini API (via server-side /api/ai-teacher). Complete PDFs are not uploaded."
-                  : "When connected to Google's Gemini API (currently in Safe Demo Mode), selected document excerpts will be sent to Google's Gemini API. Complete PDFs are not uploaded."}
+                {isLiveProviderActive
+                  ? `When ${providerLabel} integration uses document context, selected document excerpts will be sent to the configured AI provider (${providerLabel} via server-side /api/ai-teacher). Complete PDFs are not uploaded.`
+                  : "When connected to a configured AI provider (currently in Safe Demo Mode), selected document excerpts will be sent via server-side /api/ai-teacher. Complete PDFs are not uploaded."}
               </p>
               <p>
                 Do not share sensitive personal information (ID numbers, passwords, phone numbers, financial data, or confidential records). Sharing resets automatically on browser refresh, and you can click <strong>Stop Sharing</strong> anytime.

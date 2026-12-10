@@ -4,10 +4,15 @@ import {
   DEFAULT_GEMINI_MODEL,
   generateGeminiTeacherReply,
 } from './geminiTeacherAdapter.mjs';
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  generateOpenRouterTeacherReply,
+} from './openRouterTeacherAdapter.mjs';
 
 const PLACEHOLDER_KEYS = new Set([
   '',
   'your_server_side_gemini_api_key_here',
+  'your_server_side_openrouter_api_key_here',
 ]);
 
 function isRealApiKey(rawKey) {
@@ -87,41 +92,59 @@ export function getTeacherProviderStatus() {
   const configuredProvider = (process.env.AI_PROVIDER || 'demo')
     .trim()
     .toLowerCase();
-  const configuredModel =
-    (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() ||
-    DEFAULT_GEMINI_MODEL;
 
   if (configuredProvider === 'gemini') {
-    const ready = isRealApiKey(process.env.GEMINI_API_KEY);
+    const configuredModel =
+      (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() ||
+      DEFAULT_GEMINI_MODEL;
+    const configured = isRealApiKey(process.env.GEMINI_API_KEY);
     return {
       provider: 'gemini',
-      isDemo: false,
-      ready,
+      configured,
+      ready: configured,
       model: configuredModel,
+      isDemo: false,
+    };
+  }
+
+  if (configuredProvider === 'openrouter') {
+    const configuredModel =
+      (process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL).trim() ||
+      DEFAULT_OPENROUTER_MODEL;
+    const configured = isRealApiKey(process.env.OPENROUTER_API_KEY);
+    return {
+      provider: 'openrouter',
+      configured,
+      ready: configured,
+      model: configuredModel,
+      isDemo: false,
     };
   }
 
   if (configuredProvider === 'demo' || configuredProvider === '') {
     return {
       provider: 'local-demo',
-      isDemo: true,
+      configured: true,
       ready: true,
       model: 'local-demo',
+      isDemo: true,
     };
   }
 
   return {
     provider: configuredProvider,
-    isDemo: false,
+    configured: false,
     ready: false,
-    model: configuredModel,
+    model: 'unconfigured',
+    isDemo: false,
   };
 }
 
 /**
  * Modular provider dispatcher.
  * Reads server-side env vars only; AI_PROVIDER=demo runs local Safe Demo Mode,
- * while AI_PROVIDER=gemini calls Google Gemini and never silently fakes a Gemini reply.
+ * while AI_PROVIDER=gemini or AI_PROVIDER=openrouter calls the configured provider
+ * and never silently fakes a live reply.
  */
 export async function getTeacherReply(payload, options = {}) {
   const configuredProvider = (process.env.AI_PROVIDER || 'demo')
@@ -171,8 +194,32 @@ export async function getTeacherReply(payload, options = {}) {
     });
   }
 
+  if (configuredProvider === 'openrouter') {
+    const openRouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
+    if (!isRealApiKey(openRouterKey)) {
+      const missingKeyErr = new Error(
+        'AI_PROVIDER is set to openrouter, but OPENROUTER_API_KEY is missing in server environment variables. Add your server-side key or set AI_PROVIDER=demo for Safe Demo Mode.'
+      );
+      missingKeyErr.statusCode = 401;
+      missingKeyErr.code = 'OPENROUTER_API_KEY_MISSING';
+      throw missingKeyErr;
+    }
+
+    const configuredModel =
+      (process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL).trim() ||
+      DEFAULT_OPENROUTER_MODEL;
+
+    return generateOpenRouterTeacherReply(payload, {
+      apiKey: openRouterKey,
+      model: configuredModel,
+      systemPrompt,
+      fetchImpl: options.fetchImpl,
+      timeoutMs: options.timeoutMs,
+    });
+  }
+
   const error = new Error(
-    `Provider "${configuredProvider}" is not supported. Use AI_PROVIDER=demo or AI_PROVIDER=gemini.`
+    `Provider "${configuredProvider}" is not supported. Use AI_PROVIDER=demo, AI_PROVIDER=gemini, or AI_PROVIDER=openrouter.`
   );
   error.statusCode = 400;
   error.code = 'UNSUPPORTED_PROVIDER';

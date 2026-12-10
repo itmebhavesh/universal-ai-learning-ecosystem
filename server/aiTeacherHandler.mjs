@@ -627,14 +627,28 @@ export async function handleAiTeacherRequest(req, res, options = {}) {
       err instanceof Error && err.message
         ? err.message
         : 'Unable to process AI Teacher request right now.';
-    const safeMessage = sanitizeErrorMessage(
+    let safeMessage = sanitizeErrorMessage(
       rawMessage,
       process.env.GEMINI_API_KEY || ''
     );
+    safeMessage = sanitizeErrorMessage(
+      safeMessage,
+      process.env.OPENROUTER_API_KEY || ''
+    );
+    safeMessage = safeMessage
+      .replace(/sk-or-[0-9A-Za-z_-]{8,}/gi, '[REDACTED_KEY]')
+      .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]');
     if (!err?.isMappedTeacherError) {
+      const activeProvider = (process.env.AI_PROVIDER || 'demo')
+        .trim()
+        .toLowerCase();
+      const activeModel =
+        activeProvider === 'openrouter'
+          ? (process.env.OPENROUTER_MODEL || '').trim() || 'openrouter/free'
+          : (process.env.GEMINI_MODEL || '').trim() || 'unset';
       logGeminiDiagnostic({
         stage: 'ai_teacher_handler',
-        model: (process.env.GEMINI_MODEL || '').trim() || 'unset',
+        model: activeModel,
         rawStatus: statusCode,
         category:
           typeof err?.category === 'string'
