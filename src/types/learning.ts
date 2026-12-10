@@ -257,7 +257,8 @@ export interface StoredStudyFile {
   mimeType: string;
   sizeBytes: number;
   uploadedAt: string;
-  blob: Blob | ArrayBuffer;
+  data?: ArrayBuffer;
+  blob?: Blob | ArrayBuffer;
 }
 
 export interface StudyLockerSubject {

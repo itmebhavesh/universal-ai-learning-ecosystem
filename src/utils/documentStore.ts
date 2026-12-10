@@ -190,14 +190,44 @@ export async function deleteStudyDocument(resourceId: string): Promise<boolean> 
 }
 
 /**
- * Saves original uploaded binary file + MIME metadata in IndexedDB scoped to the active UID.
+ * Saves original uploaded binary file bytes + MIME metadata in IndexedDB scoped to the active UID.
+ * Reads into an independent ArrayBuffer when given a Blob/File so browser file handles never go stale.
  */
 export async function saveStudyFile(fileRecord: StoredStudyFile): Promise<boolean> {
   if (!fileRecord.resourceId) return false;
+  let binaryData: ArrayBuffer | undefined = fileRecord.data;
+
+  if (!binaryData && fileRecord.blob) {
+    if (fileRecord.blob instanceof ArrayBuffer) {
+      binaryData = fileRecord.blob;
+    } else if (ArrayBuffer.isView(fileRecord.blob)) {
+      const view = fileRecord.blob;
+      binaryData = view.buffer.slice(
+        view.byteOffset,
+        view.byteOffset + view.byteLength
+      ) as ArrayBuffer;
+    } else if (typeof fileRecord.blob.arrayBuffer === 'function') {
+      try {
+        binaryData = await fileRecord.blob.arrayBuffer();
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  if (!binaryData || binaryData.byteLength !== fileRecord.sizeBytes) {
+    if (!binaryData && fileRecord.sizeBytes > 0) return false;
+  }
+
   const activeUid = getActiveUserUid();
   const scopedFile: StoredStudyFile = {
-    ...fileRecord,
+    resourceId: fileRecord.resourceId,
     ...(activeUid ? { ownerUid: fileRecord.ownerUid || activeUid } : {}),
+    fileName: fileRecord.fileName,
+    mimeType: fileRecord.mimeType || 'application/octet-stream',
+    sizeBytes: binaryData ? binaryData.byteLength : fileRecord.sizeBytes,
+    uploadedAt: fileRecord.uploadedAt,
+    data: binaryData,
   };
   const result = await runTransaction(FILE_STORE_NAME, 'readwrite', (store) =>
     store.put(scopedFile)
@@ -225,10 +255,86 @@ export async function getStudyFile(
 }
 
 /**
- * Converts StoredStudyFile blob/buffer payload into a safe typed Blob without altering bytes.
+ * Lists resourceIds that actually have stored binary bytes for the active UID,
+ * enabling honest detection of legacy metadata-only records without retaining file bytes in state.
+ */
+export async function listOwnedStudyFileIds(): Promise<Set<string>> {
+  const db = await openDocumentDb();
+  if (!db || !db.objectStoreNames.contains(FILE_STORE_NAME)) {
+    db?.close();
+    return new Set();
+  }
+
+  const activeUid = getActiveUserUid();
+  return new Promise((resolve) => {
+    const ownedIds = new Set<string>();
+    try {
+      const tx = db.transaction(FILE_STORE_NAME, 'readonly');
+      const store = tx.objectStore(FILE_STORE_NAME);
+
+      if (typeof store.openCursor === 'function') {
+        const cursorReq = store.openCursor();
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (!cursor) return;
+          const val = cursor.value as StoredStudyFile | undefined;
+          if (
+            val &&
+            typeof val.resourceId === 'string' &&
+            canAccessStoredDocument(val, activeUid) &&
+            (val.data instanceof ArrayBuffer ||
+              Boolean(val.blob))
+          ) {
+            ownedIds.add(val.resourceId);
+          }
+          cursor.continue();
+        };
+      } else {
+        const allReq = store.getAll();
+        allReq.onsuccess = () => {
+          const rows = Array.isArray(allReq.result)
+            ? (allReq.result as StoredStudyFile[])
+            : [];
+          for (const val of rows) {
+            if (
+              val &&
+              typeof val.resourceId === 'string' &&
+              canAccessStoredDocument(val, activeUid) &&
+              (val.data instanceof ArrayBuffer || Boolean(val.blob))
+            ) {
+              ownedIds.add(val.resourceId);
+            }
+          }
+        };
+      }
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve(ownedIds);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(new Set());
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(new Set());
+      };
+    } catch {
+      db.close();
+      resolve(new Set());
+    }
+  });
+}
+
+/**
+ * Converts StoredStudyFile data/blob payload into a safe typed Blob without altering bytes.
  */
 export function toDownloadableBlob(fileRecord: StoredStudyFile): Blob | null {
   const mime = fileRecord.mimeType || 'application/octet-stream';
+  if (fileRecord.data instanceof ArrayBuffer || ArrayBuffer.isView(fileRecord.data)) {
+    return new Blob([fileRecord.data as BlobPart], { type: mime });
+  }
   if (typeof Blob !== 'undefined' && fileRecord.blob instanceof Blob) {
     if (fileRecord.blob.type === mime) return fileRecord.blob;
     return new Blob([fileRecord.blob], { type: mime });

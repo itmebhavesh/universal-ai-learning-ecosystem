@@ -45,6 +45,7 @@ import {
   deleteStudyFile,
   getStudyDocument,
   getStudyFile,
+  listOwnedStudyFileIds,
   saveStudyDocument,
   saveStudyFile,
   toDownloadableBlob,
@@ -243,8 +244,33 @@ export function StudyLocker({
     message: string;
   } | null>(null);
   const [recentActivity, setRecentActivity] = useState<string[]>([]);
+  const [storedBinaryIds, setStoredBinaryIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [binaryInventoryLoaded, setBinaryInventoryLoaded] = useState(false);
+  const [reattachTargetItem, setReattachTargetItem] =
+    useState<StudyLockerResource | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const reattachInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const requestUid = getActiveUserUid();
+    listOwnedStudyFileIds()
+      .then((ids) => {
+        if (cancelled || getActiveUserUid() !== requestUid) return;
+        setStoredBinaryIds(ids);
+        setBinaryInventoryLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled || getActiveUserUid() !== requestUid) return;
+        setBinaryInventoryLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -489,15 +515,22 @@ export function StudyLocker({
 
     const uploadUid = getActiveUserUid();
     const files = Array.from(fileList);
-    e.target.value = '';
 
     const targetSubjectId = selectedSubjectId ?? lockerSubjects[0].id;
     const targetFolderId = ensureTargetFolderId(targetSubjectId);
 
     setExtractionFeedback(null);
 
-    for (let idx = 0; idx < files.length; idx++) {
-      const file = files[idx];
+    // Read file bytes before resetting the <input> so browser file handles remain valid
+    const preparedFiles: Array<{
+      file: File;
+      kind: LockerResourceKind;
+      fileType: string;
+      isPdf: boolean;
+      bytes: ArrayBuffer;
+    }> = [];
+
+    for (const file of files) {
       const { kind, fileType, supported } = inferKindAndType(file.name);
 
       if (!supported) {
@@ -509,8 +542,6 @@ export function StudyLocker({
       }
 
       const isPdf = kind === 'pdf';
-      const resourceId = `upload-${Date.now()}-${idx}`;
-
       if (isPdf && file.size > MAX_PDF_FILE_BYTES) {
         setExtractionFeedback({
           tone: 'error',
@@ -531,8 +562,45 @@ export function StudyLocker({
         continue;
       }
 
+      try {
+        const bytes = await file.arrayBuffer();
+        preparedFiles.push({ file, kind, fileType, isPdf, bytes });
+      } catch {
+        setExtractionFeedback({
+          tone: 'error',
+          message: `Could not read "${file.name}" from your device. Please try selecting the file again.`,
+        });
+      }
+    }
+
+    e.target.value = '';
+    if (getActiveUserUid() !== uploadUid || preparedFiles.length === 0) return;
+
+    for (let idx = 0; idx < preparedFiles.length; idx++) {
+      const { file, kind, fileType, isPdf, bytes } = preparedFiles[idx];
+      const resourceId = `upload-${Date.now()}-${idx}`;
       const uploadedIso = new Date().toISOString();
       const safeMimeType = file.type || inferMimeType(file.name, kind);
+
+      // Persist original raw binary bytes in IndexedDB BEFORE committing metadata to localStorage
+      const rawFileSaved = await saveStudyFile({
+        resourceId,
+        ownerUid: uploadUid ?? undefined,
+        fileName: file.name,
+        mimeType: safeMimeType,
+        sizeBytes: bytes.byteLength,
+        uploadedAt: uploadedIso,
+        data: bytes,
+      });
+      if (getActiveUserUid() !== uploadUid) return;
+
+      if (!rawFileSaved) {
+        setExtractionFeedback({
+          tone: 'error',
+          message: `Cannot save "${file.name}": browser IndexedDB could not store original file bytes. No incomplete entry was added.`,
+        });
+        continue;
+      }
 
       const baseResource: StudyLockerResource = {
         id: resourceId,
@@ -541,8 +609,8 @@ export function StudyLocker({
         title: file.name,
         fileType,
         kind,
-        sizeLabel: formatFileSize(file.size),
-        sizeBytes: file.size,
+        sizeLabel: formatFileSize(bytes.byteLength),
+        sizeBytes: bytes.byteLength,
         updatedAt: formatUploadTimestamp(uploadedIso),
         uploadedAt: uploadedIso,
         mimeType: safeMimeType,
@@ -551,39 +619,23 @@ export function StudyLocker({
         ...(isPdf ? { extractionStatus: 'extracting' as const } : {}),
       };
 
+      setStoredBinaryIds((prev) => {
+        const next = new Set(prev);
+        next.add(resourceId);
+        return next;
+      });
       setResources((prev) => [baseResource, ...prev]);
       setSelectedSpace('Private');
       setSelectedSubjectId(targetSubjectId);
       setSelectedFolderId(targetFolderId);
 
-      // Persist original raw binary File/Blob in IndexedDB scoped to active UID
-      const rawFileSaved = await saveStudyFile({
-        resourceId,
-        ownerUid: uploadUid ?? undefined,
-        fileName: file.name,
-        mimeType: safeMimeType,
-        sizeBytes: file.size,
-        uploadedAt: uploadedIso,
-        blob: file,
-      });
-      if (getActiveUserUid() !== uploadUid) return;
-
-      if (!rawFileSaved) {
-        setExtractionFeedback({
-          tone: 'warning',
-          message: `${file.name}: Added metadata, but browser IndexedDB could not store original file bytes for download or preview.`,
-        });
-      }
-
       if (!isPdf) {
-        if (rawFileSaved) {
-          setExtractionFeedback({
-            tone: 'success',
-            message: `${file.name}: Saved privately in browser IndexedDB (${formatFileSize(file.size)}). Ready for preview and download.`,
-          });
-        }
+        setExtractionFeedback({
+          tone: 'success',
+          message: `${file.name}: Saved privately in browser IndexedDB (${formatFileSize(bytes.byteLength)}). Ready for preview and download.`,
+        });
         setRecentActivity((prev) => [
-          `Added ${file.name} (${formatFileSize(file.size)}) · Just now`,
+          `Added ${file.name} (${formatFileSize(bytes.byteLength)}) · Just now`,
           ...prev.slice(0, 2),
         ]);
         continue;
@@ -595,7 +647,10 @@ export function StudyLocker({
         totalPages: 0,
       });
 
-      const result = await extractPdfTextByPage(file, {
+      const stablePdfFile = new File([bytes], file.name, {
+        type: safeMimeType,
+      });
+      const result = await extractPdfTextByPage(stablePdfFile, {
         onProgress: ({ currentPage, totalPages }) => {
           if (getActiveUserUid() !== uploadUid) return;
           setExtractionProgress({
@@ -727,6 +782,125 @@ export function StudyLocker({
     }
   };
 
+  const handleRequestReattach = (item: StudyLockerResource) => {
+    setReattachTargetItem(item);
+    reattachInputRef.current?.click();
+  };
+
+  const handleReattachFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    const target = reattachTargetItem;
+    if (!file || !target) {
+      e.target.value = '';
+      setReattachTargetItem(null);
+      return;
+    }
+
+    const uploadUid = getActiveUserUid();
+    const { kind, supported } = inferKindAndType(file.name);
+
+    if (!supported) {
+      e.target.value = '';
+      setReattachTargetItem(null);
+      setExtractionFeedback({
+        tone: 'error',
+        message: `Unsupported file type for "${file.name}". Please select the original PDF, note, slides, or code file.`,
+      });
+      return;
+    }
+
+    if (target.kind === 'pdf' && kind !== 'pdf') {
+      e.target.value = '';
+      setReattachTargetItem(null);
+      setExtractionFeedback({
+        tone: 'error',
+        message: `Please select a PDF (.pdf) file to reattach to "${target.title}".`,
+      });
+      return;
+    }
+
+    const maxBytes = kind === 'pdf' ? MAX_PDF_FILE_BYTES : MAX_GENERAL_FILE_BYTES;
+    if (file.size > maxBytes) {
+      e.target.value = '';
+      setReattachTargetItem(null);
+      setExtractionFeedback({
+        tone: 'error',
+        message: `${file.name}: Exceeds the ${kind === 'pdf' ? '15 MB' : '10 MB'} local browser storage limit.`,
+      });
+      return;
+    }
+
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await file.arrayBuffer();
+    } catch {
+      e.target.value = '';
+      setReattachTargetItem(null);
+      setExtractionFeedback({
+        tone: 'error',
+        message: `Could not read "${file.name}" from your device. Please try again.`,
+      });
+      return;
+    }
+
+    e.target.value = '';
+    setReattachTargetItem(null);
+    if (getActiveUserUid() !== uploadUid) return;
+
+    const updatedIso = new Date().toISOString();
+    const safeMimeType = file.type || inferMimeType(file.name, kind);
+    const saved = await saveStudyFile({
+      resourceId: target.id,
+      ownerUid: uploadUid ?? undefined,
+      fileName: target.title || file.name,
+      mimeType: safeMimeType,
+      sizeBytes: bytes.byteLength,
+      uploadedAt: target.uploadedAt ?? updatedIso,
+      data: bytes,
+    });
+    if (getActiveUserUid() !== uploadUid) return;
+
+    if (!saved) {
+      setExtractionFeedback({
+        tone: 'error',
+        message: `Could not reattach original bytes for "${target.title}" in browser IndexedDB.`,
+      });
+      return;
+    }
+
+    setStoredBinaryIds((prev) => {
+      const next = new Set(prev);
+      next.add(target.id);
+      return next;
+    });
+
+    const updatedItem: StudyLockerResource = {
+      ...target,
+      sizeBytes: bytes.byteLength,
+      sizeLabel: formatFileSize(bytes.byteLength),
+      mimeType: safeMimeType,
+      updatedAt: formatUploadTimestamp(target.uploadedAt, updatedIso),
+    };
+
+    setResources((prev) =>
+      prev.map((res) => (res.id === target.id ? updatedItem : res))
+    );
+    setExtractionFeedback({
+      tone: 'success',
+      message: `Reattached original file for "${target.title}" (${formatFileSize(bytes.byteLength)}). Download and preview are now ready.`,
+    });
+    setRecentActivity((prev) => [
+      `Reattached original ${target.title} · Just now`,
+      ...prev.slice(0, 2),
+    ]);
+
+    if (previewModalItem?.id === target.id) {
+      void handleOpenFilePreview(updatedItem);
+    }
+  };
+
   const handleClosePreviewModal = () => {
     setPreviewModalItem(null);
     setPreviewTextContent(null);
@@ -841,9 +1015,15 @@ export function StudyLocker({
     if (getActiveUserUid() !== requestUid) return;
 
     if (!fileRecord) {
+      setStoredBinaryIds((prev) => {
+        if (!prev.has(item.id)) return prev;
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
       setExtractionFeedback({
         tone: 'error',
-        message: `Cannot download "${item.title}": original file bytes are unavailable in this browser's IndexedDB (missing, cleared, or uploaded without binary storage).`,
+        message: `Cannot download "${item.title}": original file bytes are unavailable in this browser's IndexedDB. Original files cannot be recovered from extracted text alone—use Reattach Original to restore it.`,
       });
       return;
     }
@@ -905,6 +1085,12 @@ export function StudyLocker({
       }
 
       setResources((prev) => prev.filter((res) => res.id !== item.id));
+      setStoredBinaryIds((prev) => {
+        if (!prev.has(item.id)) return prev;
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
       if (expandedNoteId === item.id) {
         setExpandedNoteId(null);
         setPreviewDoc(null);
@@ -961,6 +1147,14 @@ export function StudyLocker({
         onChange={handleFileUploadChange}
         className="sl-hidden-input"
         aria-label="Choose local files to add to Study Locker"
+      />
+      <input
+        ref={reattachInputRef}
+        type="file"
+        accept={reattachTargetItem?.kind === 'pdf' ? '.pdf,application/pdf' : undefined}
+        onChange={handleReattachFileChange}
+        className="sl-hidden-input"
+        aria-label="Reattach original file to existing Study Locker record"
       />
 
       {/* 1. Locker Header: Title, Subtitle, Search, Add Material */}
@@ -1579,6 +1773,12 @@ export function StudyLocker({
                     (item.kind === 'pdf' && item.extractionStatus === 'ready');
                   const isConfirmingThisDelete = confirmDeleteId === item.id;
                   const isDeletingThis = isDeletingId === item.id;
+                  const isMissingBinary = Boolean(
+                    binaryInventoryLoaded &&
+                      item.isLocalUpload &&
+                      item.noteContent === undefined &&
+                      !storedBinaryIds.has(item.id)
+                  );
 
                   return (
                     <article
@@ -1598,7 +1798,7 @@ export function StudyLocker({
                             {item.fileType} · {item.sizeLabel} · {folderName} ·{' '}
                             {formatUploadTimestamp(item.uploadedAt, item.updatedAt)}
                           </p>
-                          {item.extractionStatus && (
+                          {(item.extractionStatus || isMissingBinary) && (
                             <div className="sl-extraction-row">
                               {item.extractionStatus === 'extracting' && (
                                 <span className="sl-extract-pill extracting">
@@ -1627,6 +1827,12 @@ export function StudyLocker({
                                   <span>Extraction failed</span>
                                 </span>
                               )}
+                              {isMissingBinary && (
+                                <span className="sl-extract-pill scanned">
+                                  <FileWarning size={12} aria-hidden="true" />
+                                  <span>Legacy · Text/Metadata Only (No Binary)</span>
+                                </span>
+                              )}
                               {item.extractionNote &&
                                 (item.extractionStatus === 'error' ||
                                   item.extractionStatus === 'scanned_or_empty') && (
@@ -1634,6 +1840,11 @@ export function StudyLocker({
                                     {item.extractionNote}
                                   </span>
                                 )}
+                              {isMissingBinary && (
+                                <span className="sl-extract-note">
+                                  Original file cannot be recovered from extracted text alone. Reattach Original to restore preview &amp; download.
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1659,7 +1870,19 @@ export function StudyLocker({
                           </button>
                         )}
 
-                        {canManageLocal && (
+                        {canManageLocal && isMissingBinary && (
+                          <button
+                            type="button"
+                            className="btn btn-primary sl-action-btn"
+                            onClick={() => handleRequestReattach(item)}
+                            title={`Reattach original file for ${item.title}`}
+                          >
+                            <Upload size={14} aria-hidden="true" />
+                            <span>Reattach Original</span>
+                          </button>
+                        )}
+
+                        {canManageLocal && !isMissingBinary && (
                           <button
                             type="button"
                             className="btn btn-secondary-outline sl-action-btn"
@@ -1904,16 +2127,30 @@ export function StudyLocker({
                 </p>
               </div>
               <div className="sl-preview-modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    void handleDownloadResource(previewModalItem);
-                  }}
-                >
-                  <Download size={15} aria-hidden="true" />
-                  <span>Download Original</span>
-                </button>
+                {binaryInventoryLoaded &&
+                previewModalItem.isLocalUpload &&
+                previewModalItem.noteContent === undefined &&
+                !storedBinaryIds.has(previewModalItem.id) ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => handleRequestReattach(previewModalItem)}
+                  >
+                    <Upload size={15} aria-hidden="true" />
+                    <span>Reattach Original</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      void handleDownloadResource(previewModalItem);
+                    }}
+                  >
+                    <Download size={15} aria-hidden="true" />
+                    <span>Download Original</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="icon-ghost-btn"
