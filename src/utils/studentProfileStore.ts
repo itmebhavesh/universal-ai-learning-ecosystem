@@ -4,6 +4,7 @@ import type {
   StudentProfile,
   TeachingLanguage,
 } from '../types/learning';
+import { scopedGetItem, scopedRemoveItem, scopedSetItem } from './userStorage';
 
 export const STUDENT_PROFILE_STORAGE_KEY = 'uale_student_profile_v1';
 
@@ -70,9 +71,9 @@ export function formatCourseBranch(profile: StudentProfile): string {
   return branch ? `${course} · ${branch}` : course;
 }
 
-export function loadStudentProfile(): StudentProfile {
+export function loadStudentProfile(uid?: string | null): StudentProfile {
   try {
-    const raw = window.localStorage.getItem(STUDENT_PROFILE_STORAGE_KEY);
+    const raw = scopedGetItem(STUDENT_PROFILE_STORAGE_KEY, uid);
     if (!raw) return STUDENT_PROFILE;
 
     const parsed = JSON.parse(raw) as Partial<StudentProfile>;
@@ -148,9 +149,10 @@ export function saveStudentProfile(profile: StudentProfile): boolean {
         .filter((g) => g.length > 0)
         .slice(0, 5),
     };
-    window.localStorage.setItem(
+    scopedSetItem(
       STUDENT_PROFILE_STORAGE_KEY,
-      JSON.stringify(cleanProfile)
+      JSON.stringify(cleanProfile),
+      undefined
     );
     return true;
   } catch {
@@ -160,7 +162,7 @@ export function saveStudentProfile(profile: StudentProfile): boolean {
 
 export function resetStudentProfile(): StudentProfile {
   try {
-    window.localStorage.removeItem(STUDENT_PROFILE_STORAGE_KEY);
+    scopedRemoveItem(STUDENT_PROFILE_STORAGE_KEY);
   } catch {
     // Ignore storage removal errors
   }

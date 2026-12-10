@@ -41,6 +41,7 @@ import type {
   StudyLockerFolder,
   StudyLockerResource,
 } from '../types/learning';
+import { scopedGetItem, scopedSetItem } from '../utils/userStorage';
 
 const LOCKER_STORAGE_KEY = 'uale_study_locker_v1';
 const LEARN_STORAGE_KEY = 'uale_learn_explorer_v1';
@@ -71,7 +72,7 @@ interface LearnSectionProps {
 
 function readLockerState(): PersistedLockerState {
   try {
-    const raw = window.localStorage.getItem(LOCKER_STORAGE_KEY);
+    const raw = scopedGetItem(LOCKER_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedLockerState>;
       if (Array.isArray(parsed.folders) && Array.isArray(parsed.resources)) {
@@ -92,7 +93,7 @@ function readLockerState(): PersistedLockerState {
 
 function writeLockerState(state: PersistedLockerState): void {
   try {
-    window.localStorage.setItem(LOCKER_STORAGE_KEY, JSON.stringify(state));
+    scopedSetItem(LOCKER_STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage errors on restricted environments
   }
@@ -100,7 +101,7 @@ function writeLockerState(state: PersistedLockerState): void {
 
 function readLearnState(): PersistedLearnState {
   try {
-    const raw = window.localStorage.getItem(LEARN_STORAGE_KEY);
+    const raw = scopedGetItem(LEARN_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedLearnState>;
       return {
@@ -187,7 +188,7 @@ export function LearnSection({
         recentTopics,
         activePathId,
       };
-      window.localStorage.setItem(LEARN_STORAGE_KEY, JSON.stringify(payload));
+      scopedSetItem(LEARN_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage errors
     }

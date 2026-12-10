@@ -275,7 +275,7 @@ if (isEntrypoint) {
     const activePort =
       addr && typeof addr === 'object' ? addr.port : port;
     console.log(
-      `[Universal AI Learning Ecosystem] Production server listening on http://${host}:${activePort}`
+      `[Learnova AI] Production server listening on http://${host}:${activePort}`
     );
   });
 

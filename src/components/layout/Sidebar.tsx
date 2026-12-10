@@ -1,11 +1,12 @@
 import {
-  BookOpen,
   Bot,
   Compass,
   FolderOpen,
   Gamepad2,
   Home,
+  LogOut,
   Pencil,
+  Settings,
   TrendingUp,
   Users,
   X,
@@ -14,6 +15,7 @@ import type { ReactNode } from 'react';
 import { NAV_ITEMS } from '../../data/mockData';
 import type { NavSectionId, StudentProfile } from '../../types/learning';
 import { formatCourseBranch } from '../../utils/studentProfileStore';
+import { LearnovaBrandMark } from '../brand/LearnovaBrandMark';
 import { StudentAvatar } from '../profile/StudentAvatar';
 
 interface SidebarProps {
@@ -23,6 +25,8 @@ interface SidebarProps {
   onCloseMobile: () => void;
   profile: StudentProfile;
   onEditProfile: () => void;
+  onOpenAccountSettings: () => void;
+  onLogout: () => void;
 }
 
 const SECTION_ICONS: Record<NavSectionId, ReactNode> = {
@@ -42,6 +46,8 @@ export function Sidebar({
   onCloseMobile,
   profile,
   onEditProfile,
+  onOpenAccountSettings,
+  onLogout,
 }: SidebarProps) {
   const handleSelect = (id: NavSectionId) => {
     onSelectSection(id);
@@ -51,6 +57,11 @@ export function Sidebar({
   const handleOpenProfile = () => {
     onCloseMobile();
     onEditProfile();
+  };
+
+  const handleOpenAccount = () => {
+    onCloseMobile();
+    onOpenAccountSettings();
   };
 
   return (
@@ -68,12 +79,10 @@ export function Sidebar({
               className="brand-link"
               onClick={() => handleSelect('home')}
             >
-              <span className="brand-mark" aria-hidden="true">
-                <BookOpen size={18} />
-              </span>
+              <LearnovaBrandMark size="md" />
               <span className="brand-text">
-                <span className="brand-title">Universal AI</span>
-                <span className="brand-subtitle">Learning Ecosystem</span>
+                <span className="brand-title">Learnova AI</span>
+                <span className="brand-subtitle">Learn smarter. Grow further.</span>
               </span>
             </button>
             {isMobileOpen && (
@@ -152,15 +161,35 @@ export function Sidebar({
               </span>
             </span>
           </button>
-          <button
-            type="button"
-            className="icon-ghost-btn"
-            onClick={handleOpenProfile}
-            aria-label="Edit student profile"
-            title="Edit profile"
-          >
-            <Pencil size={15} />
-          </button>
+          <div className="sidebar-profile-actions">
+            <button
+              type="button"
+              className="icon-ghost-btn"
+              onClick={handleOpenProfile}
+              aria-label="Edit student profile"
+              title="Edit profile"
+            >
+              <Pencil size={15} />
+            </button>
+            <button
+              type="button"
+              className="icon-ghost-btn"
+              onClick={handleOpenAccount}
+              aria-label="Account settings"
+              title="Account settings"
+            >
+              <Settings size={15} />
+            </button>
+            <button
+              type="button"
+              className="icon-ghost-btn icon-logout-btn"
+              onClick={onLogout}
+              aria-label="Log out"
+              title="Log out"
+            >
+              <LogOut size={15} />
+            </button>
+          </div>
         </div>
       </aside>
     </>

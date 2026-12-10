@@ -46,6 +46,7 @@ import type {
 import { retrieveRelevantExcerpts } from '../utils/documentRetrieval';
 import { formatCourseBranch } from '../utils/studentProfileStore';
 import { loadStudyLockerDocumentCatalog } from '../utils/studyContextCatalog';
+import { scopedGetItem, scopedSetItem } from '../utils/userStorage';
 
 const AI_TEACHER_STORAGE_KEY = 'uale_ai_teacher_v1';
 const MAX_CLIENT_PROMPT_PREVIEW = 1000;
@@ -77,7 +78,7 @@ function loadAiTeacherState(
   defaultLanguage: TeachingLanguage
 ): PersistedAiTeacherState {
   try {
-    const raw = window.localStorage.getItem(AI_TEACHER_STORAGE_KEY);
+    const raw = scopedGetItem(AI_TEACHER_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedAiTeacherState>;
       const validMessages = Array.isArray(parsed.messages)
@@ -137,9 +138,10 @@ function formatMessageTime(iso: string): string {
 
 interface AiTeacherProps {
   profile: StudentProfile;
+  getAuthToken?: () => Promise<string | null>;
 }
 
-export function AiTeacher({ profile }: AiTeacherProps) {
+export function AiTeacher({ profile, getAuthToken }: AiTeacherProps) {
   const profileLang = profile.preferredLanguage ?? 'English';
   const initialState = useState(() => loadAiTeacherState(profileLang))[0];
 
@@ -233,10 +235,7 @@ export function AiTeacher({ profile }: AiTeacherProps) {
         selectedMode,
         selectedMaterialId,
       };
-      window.localStorage.setItem(
-        AI_TEACHER_STORAGE_KEY,
-        JSON.stringify(payload)
-      );
+      scopedSetItem(AI_TEACHER_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage write errors
     }
@@ -300,11 +299,23 @@ export function AiTeacher({ profile }: AiTeacherProps) {
         requestBody.noRelevantPassageFound = retrieval.noRelevantPassageFound;
       }
 
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (typeof getAuthToken === 'function') {
+        try {
+          const token = await getAuthToken();
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+        } catch {
+          // Proceed without bearer header if token lookup fails
+        }
+      }
+
       const response = await fetch('/api/ai-teacher', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify(requestBody),
       });
 

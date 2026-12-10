@@ -2,10 +2,29 @@ import type {
   StoredStudyDocument,
   StudyDocumentSummary,
 } from '../types/learning';
+import {
+  getActiveUserUid,
+  getLegacyMigratedOwnerUid,
+} from './userStorage';
 
 export const DOCUMENT_DB_NAME = 'uale_document_store_v1';
 const DOCUMENT_DB_VERSION = 1;
 const DOCUMENT_STORE_NAME = 'study_documents';
+
+function canAccessStoredDocument(
+  doc: StoredStudyDocument,
+  activeUid: string | null
+): boolean {
+  if (!activeUid) {
+    return !doc.ownerUid;
+  }
+  if (doc.ownerUid) {
+    return doc.ownerUid === activeUid;
+  }
+  // Unowned legacy records belong strictly to the account that migrated legacy storage
+  const migratedOwner = getLegacyMigratedOwnerUid();
+  return !migratedOwner || migratedOwner === activeUid;
+}
 
 function isIndexedDbAvailable(): boolean {
   return typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined';
@@ -95,7 +114,12 @@ function runTransaction<T>(
 export async function saveStudyDocument(
   doc: StoredStudyDocument
 ): Promise<boolean> {
-  const result = await runTransaction('readwrite', (store) => store.put(doc));
+  const activeUid = getActiveUserUid();
+  const scopedDoc: StoredStudyDocument = {
+    ...doc,
+    ...(activeUid ? { ownerUid: doc.ownerUid || activeUid } : {}),
+  };
+  const result = await runTransaction('readwrite', (store) => store.put(scopedDoc));
   return result.ok;
 }
 
@@ -111,6 +135,9 @@ export async function getStudyDocument(
     (store) => store.get(resourceId)
   );
   if (!result.ok || !result.value) return null;
+  if (!canAccessStoredDocument(result.value, getActiveUserUid())) {
+    return null;
+  }
   return result.value;
 }
 
@@ -133,6 +160,8 @@ export async function updateStudyDocument(
  */
 export async function deleteStudyDocument(resourceId: string): Promise<boolean> {
   if (!resourceId) return false;
+  const existing = await getStudyDocument(resourceId);
+  if (!existing) return false;
   const result = await runTransaction('readwrite', (store) =>
     store.delete(resourceId)
   );
@@ -152,10 +181,18 @@ export async function listStudyDocumentSummaries(): Promise<
   );
   if (!result.ok || !Array.isArray(result.value)) return [];
 
+  const activeUid = getActiveUserUid();
+
   return result.value
-    .filter((doc) => doc && typeof doc.resourceId === 'string')
+    .filter(
+      (doc) =>
+        doc &&
+        typeof doc.resourceId === 'string' &&
+        canAccessStoredDocument(doc, activeUid)
+    )
     .map((doc) => ({
       resourceId: doc.resourceId,
+      ownerUid: doc.ownerUid,
       fileName: doc.fileName,
       pageCount: doc.pageCount,
       extractedPageCount: doc.extractedPageCount,

@@ -229,6 +229,7 @@ export interface DocumentPageText {
 
 export interface StoredStudyDocument {
   resourceId: string;
+  ownerUid?: string;
   fileName: string;
   pageCount: number;
   extractedPageCount: number;

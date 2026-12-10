@@ -9,6 +9,7 @@ import {
   Mic,
   Pencil,
   Search,
+  Settings,
   Sparkles,
   Target,
 } from 'lucide-react';
@@ -37,12 +38,14 @@ interface HomeDashboardProps {
   onNavigate: (section: NavSectionId) => void;
   profile: StudentProfile;
   onEditProfile: () => void;
+  onOpenAccountSettings?: () => void;
 }
 
 export function HomeDashboard({
   onNavigate,
   profile,
   onEditProfile,
+  onOpenAccountSettings,
 }: HomeDashboardProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -211,6 +214,18 @@ export function HomeDashboard({
               <span>Edit Profile</span>
               <Pencil size={13} aria-hidden="true" />
             </button>
+            {onOpenAccountSettings && (
+              <button
+                type="button"
+                className="hd-edit-profile-btn"
+                onClick={onOpenAccountSettings}
+                aria-label="Account settings and logout"
+                title="Account settings"
+              >
+                <Settings size={14} aria-hidden="true" />
+                <span>Account</span>
+              </button>
+            )}
           </div>
         </div>
 

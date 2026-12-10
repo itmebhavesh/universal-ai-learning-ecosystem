@@ -2,6 +2,7 @@ import type {
   LearningActivityEvent,
   ProgressSubjectName,
 } from '../types/learning';
+import { scopedGetItem, scopedRemoveItem, scopedSetItem } from './userStorage';
 
 export const LEARNING_ACTIVITY_STORAGE_KEY = 'uale_learning_activity_v1';
 
@@ -22,7 +23,7 @@ function isValidEvent(item: unknown): item is LearningActivityEvent {
 
 export function loadLearningActivity(): LearningActivityEvent[] {
   try {
-    const raw = window.localStorage.getItem(LEARNING_ACTIVITY_STORAGE_KEY);
+    const raw = scopedGetItem(LEARNING_ACTIVITY_STORAGE_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -34,7 +35,7 @@ export function loadLearningActivity(): LearningActivityEvent[] {
 
 export function saveLearningActivity(events: LearningActivityEvent[]): void {
   try {
-    window.localStorage.setItem(
+    scopedSetItem(
       LEARNING_ACTIVITY_STORAGE_KEY,
       JSON.stringify(events.slice(0, MAX_ACTIVITY_EVENTS))
     );
@@ -70,7 +71,7 @@ export function recordLearningActivity(
 
 export function clearLearningActivity(): void {
   try {
-    window.localStorage.removeItem(LEARNING_ACTIVITY_STORAGE_KEY);
+    scopedRemoveItem(LEARNING_ACTIVITY_STORAGE_KEY);
   } catch {
     // Ignore storage failures
   }

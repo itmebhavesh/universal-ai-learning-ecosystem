@@ -34,6 +34,7 @@ import {
   loadLearningActivity,
   mapChallengeToProgressSubject,
 } from '../utils/learningActivity';
+import { scopedGetItem } from '../utils/userStorage';
 
 const PROGRESS_SUBJECTS: Array<{
   name: ProgressSubjectName;
@@ -95,7 +96,7 @@ interface LearnSnapshot {
 
 function readGameSnapshot(): GameSnapshot {
   try {
-    const raw = window.localStorage.getItem('uale_game_learning_v1');
+    const raw = scopedGetItem('uale_game_learning_v1');
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<GameSnapshot>;
       return {
@@ -128,7 +129,7 @@ function readGameSnapshot(): GameSnapshot {
 
 function readLockerSnapshot(): LockerSnapshot {
   try {
-    const raw = window.localStorage.getItem('uale_study_locker_v1');
+    const raw = scopedGetItem('uale_study_locker_v1');
     if (raw) {
       const parsed = JSON.parse(raw) as {
         resources?: Array<{ subjectId?: string }>;
@@ -161,7 +162,7 @@ function readLockerSnapshot(): LockerSnapshot {
 
 function readLearnSnapshot(): LearnSnapshot {
   try {
-    const raw = window.localStorage.getItem('uale_learn_explorer_v1');
+    const raw = scopedGetItem('uale_learn_explorer_v1');
     if (raw) {
       const parsed = JSON.parse(raw) as { customPaths?: unknown[] };
       if (Array.isArray(parsed.customPaths)) {

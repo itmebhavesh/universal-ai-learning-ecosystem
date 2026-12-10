@@ -49,6 +49,7 @@ import {
   extractPdfTextByPage,
   MAX_PDF_FILE_BYTES,
 } from '../utils/pdfExtractor';
+import { scopedGetItem, scopedSetItem } from '../utils/userStorage';
 
 const LOCKER_STORAGE_KEY = 'uale_study_locker_v1';
 
@@ -89,7 +90,7 @@ function inferKindAndType(fileName: string): {
 
 function loadInitialLockerState(): PersistedLockerState {
   try {
-    const raw = window.localStorage.getItem(LOCKER_STORAGE_KEY);
+    const raw = scopedGetItem(LOCKER_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedLockerState>;
       if (Array.isArray(parsed.folders) && Array.isArray(parsed.resources)) {
@@ -163,7 +164,7 @@ export function StudyLocker() {
   useEffect(() => {
     try {
       const payload: PersistedLockerState = { folders, resources };
-      window.localStorage.setItem(LOCKER_STORAGE_KEY, JSON.stringify(payload));
+      scopedSetItem(LOCKER_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage write errors on restricted environments
     }

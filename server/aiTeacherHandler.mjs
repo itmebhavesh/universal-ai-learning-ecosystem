@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { verifyFirebaseRequestAuth } from './authMiddleware.mjs';
 import {
   getTeacherProviderStatus,
   getTeacherReply,
@@ -602,6 +603,15 @@ export async function handleAiTeacherRequest(req, res, options = {}) {
     sendJson(res, 405, {
       error: 'Method not allowed. Use POST /api/ai-teacher.',
       code: 'METHOD_NOT_ALLOWED',
+    });
+    return;
+  }
+
+  const authCheck = await verifyFirebaseRequestAuth(req, options);
+  if (!authCheck.ok) {
+    sendJson(res, authCheck.status, {
+      error: authCheck.error,
+      code: authCheck.code,
     });
     return;
   }

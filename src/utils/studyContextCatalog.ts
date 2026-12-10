@@ -7,12 +7,13 @@ import type {
   StudyLockerResource,
 } from '../types/learning';
 import { listStudyDocumentSummaries } from './documentStore';
+import { scopedGetItem } from './userStorage';
 
 const LOCKER_STORAGE_KEY = 'uale_study_locker_v1';
 
 function readLockerResourcesMetadata(): StudyLockerResource[] {
   try {
-    const raw = window.localStorage.getItem(LOCKER_STORAGE_KEY);
+    const raw = scopedGetItem(LOCKER_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as { resources?: unknown };
       if (Array.isArray(parsed.resources)) {

@@ -1,10 +1,11 @@
-import { BookOpen, Menu, Pencil, UserCheck } from 'lucide-react';
+import { LogOut, Menu, Pencil, Settings, UserCheck } from 'lucide-react';
 import { NAV_ITEMS } from '../../data/mockData';
 import type { NavSectionId, StudentProfile } from '../../types/learning';
 import {
   formatCourseBranch,
   getShortSemesterLabel,
 } from '../../utils/studentProfileStore';
+import { LearnovaBrandMark } from '../brand/LearnovaBrandMark';
 import { StudentAvatar } from '../profile/StudentAvatar';
 
 interface TopBarProps {
@@ -13,6 +14,8 @@ interface TopBarProps {
   onNavigateHome: () => void;
   profile: StudentProfile;
   onEditProfile: () => void;
+  onOpenAccountSettings: () => void;
+  onLogout: () => void;
 }
 
 export function TopBar({
@@ -21,6 +24,8 @@ export function TopBar({
   onNavigateHome,
   profile,
   onEditProfile,
+  onOpenAccountSettings,
+  onLogout,
 }: TopBarProps) {
   const current = NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
   const usesOwnDesktopHeader =
@@ -33,7 +38,7 @@ export function TopBar({
 
   return (
     <header className={`topbar ${usesOwnDesktopHeader ? 'topbar-mobile-only' : ''}`}>
-      {/* Mobile Compact Header (matches Stitch Mobile reference) */}
+      {/* Mobile Compact Header */}
       <div className="topbar-mobile-row">
         <div className="topbar-left">
           <button
@@ -49,10 +54,8 @@ export function TopBar({
             className="mobile-brand-btn"
             onClick={onNavigateHome}
           >
-            <span className="mobile-brand-mark" aria-hidden="true">
-              <BookOpen size={15} />
-            </span>
-            <span className="mobile-brand-name">Universal AI</span>
+            <LearnovaBrandMark size="sm" />
+            <span className="mobile-brand-name">Learnova AI</span>
           </button>
         </div>
 
@@ -63,9 +66,9 @@ export function TopBar({
           <button
             type="button"
             className="avatar-trigger-btn"
-            onClick={onEditProfile}
-            aria-label={`Edit profile for ${profile.name}`}
-            title={`Edit profile · ${profile.name}`}
+            onClick={onOpenAccountSettings}
+            aria-label={`Account and profile menu for ${profile.name}`}
+            title={`Account settings · ${profile.name}`}
           >
             <StudentAvatar
               name={profile.name}
@@ -73,6 +76,15 @@ export function TopBar({
               avatarId={profile.avatarId}
               size="sm"
             />
+          </button>
+          <button
+            type="button"
+            className="icon-ghost-btn icon-logout-btn"
+            onClick={onLogout}
+            aria-label="Log out"
+            title="Log out"
+          >
+            <LogOut size={16} />
           </button>
         </div>
       </div>
@@ -84,19 +96,39 @@ export function TopBar({
             <h1 className="topbar-title">{current.label}</h1>
             <p className="topbar-subtitle">{current.shortDesc}</p>
           </div>
-          <button
-            type="button"
-            className="learner-pill learner-pill-btn"
-            onClick={onEditProfile}
-            aria-label="Edit student profile"
-            title="Edit student profile"
-          >
-            <UserCheck size={15} />
-            <span>
-              {formatCourseBranch(profile)} · {profile.semester}
-            </span>
-            <Pencil size={13} aria-hidden="true" />
-          </button>
+          <div className="topbar-desktop-actions">
+            <button
+              type="button"
+              className="learner-pill learner-pill-btn"
+              onClick={onEditProfile}
+              aria-label="Edit student profile"
+              title="Edit student profile"
+            >
+              <UserCheck size={15} />
+              <span>
+                {formatCourseBranch(profile)} · {profile.semester}
+              </span>
+              <Pencil size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-ghost-btn"
+              onClick={onOpenAccountSettings}
+              aria-label="Account settings"
+              title="Account settings"
+            >
+              <Settings size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-ghost-btn icon-logout-btn"
+              onClick={onLogout}
+              aria-label="Log out"
+              title="Log out"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
       )}
 

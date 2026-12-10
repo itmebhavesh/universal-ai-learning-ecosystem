@@ -4,6 +4,7 @@ import type {
   StudyLockerResource,
 } from '../types/learning';
 import { getStudyDocument } from './documentStore';
+import { scopedGetItem } from './userStorage';
 
 export const MAX_EXCERPTS = 5;
 export const MAX_EXCERPT_CHARS = 1200;
@@ -76,7 +77,7 @@ interface ScoredChunk {
 
 function readLocalNoteContent(resourceId: string): string | null {
   try {
-    const raw = window.localStorage.getItem(LOCKER_STORAGE_KEY);
+    const raw = scopedGetItem(LOCKER_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { resources?: StudyLockerResource[] };
     if (!Array.isArray(parsed.resources)) return null;

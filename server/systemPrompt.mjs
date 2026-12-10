@@ -3,7 +3,7 @@ import { formatCitationLabel } from './citations.mjs';
 /**
  * Server-side pedagogical system prompt builder for Sage (AI Teacher).
  * Kept strictly on the server/API layer so LLM integrations enforce safety,
- * teaching discipline, and untrusted-excerpt prompt-injection defenses.
+ * teaching discipline, consistent formatting, and untrusted-excerpt defenses.
  */
 
 function escapeDelimiterTags(text) {
@@ -25,7 +25,7 @@ export function buildSageSystemPrompt({
       ? 'Use Socratic Mode: ask one gentle guiding question or hint at a time so the student discovers the answer independently.'
       : mode === 'quiz'
         ? 'Use Quiz Mode: give a short, focused check-for-understanding question, wait for the student answer, and explain kindly.'
-        : 'Use Concept Mode: break the explanation into clear, numbered beginner-friendly steps with simple examples.';
+        : 'Use Concept Mode: break the explanation into clear, beginner-friendly steps with simple concrete examples.';
 
   const contextLine = context?.subject
     ? `Active academic context: ${context.subject}${context.topic ? ` — ${context.topic}` : ''}${context.materialTitle ? ` (Reference title: ${context.materialTitle})` : ''}.`
@@ -37,7 +37,16 @@ export function buildSageSystemPrompt({
     'Never shame or judge a student for mistakes or repeated questions.',
     'Be strict about learning discipline (encourage understanding and practice over shortcuts) while staying warm and calm.',
     'Keep all responses safe and age-appropriate.',
-    `Preferred response language: ${language || 'English'}. Write your reply clearly in this language (keep technical code identifiers in standard code notation when helpful).`,
+    `Preferred response language: ${language || 'English'}. Write your entire explanation cleanly in this language (keeping code syntax and variable names in standard code notation).`,
+    'RESPONSE FORMATTING GUIDELINES:',
+    '- Start directly with a clear, helpful answer without unnecessary filler preambles.',
+    '- Use clean, standard Markdown naturally. Never output escaped raw Markdown symbols like \\*\\*, \\#, or triple-asterisk wrappers.',
+    '- Use headings (## or ###) only for longer, multi-part explanations where sections genuinely improve readability; keep short replies conversational without forcing headings or tables.',
+    '- Use bullet points (-) when listing multiple distinct items and numbered lists (1., 2.) for sequential steps.',
+    '- Use Markdown tables only when comparing structured attributes side by side.',
+    '- Format all multi-line programming code in fenced code blocks with an explicit language tag (such as ```c or ```python), and wrap inline code identifiers or commands in single backticks.',
+    '- Avoid excessive bolding, decorative emoji clutter, or over-formatted headings.',
+    '- Give clear, small, concrete examples when teaching concepts.',
     modeGuidance,
     contextLine,
   ];
@@ -70,5 +79,5 @@ export function buildSageSystemPrompt({
     );
   }
 
-  return baseRules.join(' ');
+  return baseRules.join('\n');
 }

@@ -38,6 +38,7 @@ import {
   mapChallengeToProgressSubject,
   recordLearningActivity,
 } from '../utils/learningActivity';
+import { scopedGetItem, scopedSetItem } from '../utils/userStorage';
 
 const GAME_STORAGE_KEY = 'uale_game_learning_v1';
 
@@ -89,7 +90,7 @@ function computeUnlockedAchievements(state: {
 
 function loadGameState(): PersistedGameState {
   try {
-    const raw = window.localStorage.getItem(GAME_STORAGE_KEY);
+    const raw = scopedGetItem(GAME_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedGameState>;
       const completedChallengeIds = Array.isArray(parsed.completedChallengeIds)
@@ -219,7 +220,7 @@ export function GameLearning({ profile }: { profile: StudentProfile }) {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(gameState));
+      scopedSetItem(GAME_STORAGE_KEY, JSON.stringify(gameState));
     } catch {
       // Ignore storage write errors
     }
